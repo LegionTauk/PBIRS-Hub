@@ -1,0 +1,17 @@
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+httpx==0.28.1
+pydantic==2.14.4
+pydantic-settings==2.16.3
+SQLAlchemy==2.1.9
+psycopg[binary]==3.3.9
+redis==8.2.0
+PyJWT[crypto]==2.15.1
+ldap3==2.9.1
+APScheduler==3.11.3
+pyodbc==5.5.0
+httpx-gssapi==0.6
+httpx-ntlm==1.4.0
+openpyxl==3.1.5
+tzdata==2026.6
+anthropic==2.16.0

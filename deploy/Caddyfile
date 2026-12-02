@@ -1,0 +1,7 @@
+# Вариант TLS-терминатора, если нет корпоративного прокси. Сертификат хаба — от корпоративного CA.
+pbirs-hub.corp.local {
+    tls /certs/hub.crt /certs/hub.key
+    reverse_proxy web:8080 {
+        header_up X-Forwarded-Proto https
+    }
+}

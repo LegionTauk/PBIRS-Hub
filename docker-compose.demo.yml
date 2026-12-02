@@ -1,0 +1,35 @@
+# PBIRS Hub demo: sample data for 30 days, no Power BI Report Server needed.
+#   docker compose -f docker-compose.demo.yml up -d --build
+#   open http://localhost:8080  (sign in: demo / Demo-Password-2026)
+# For evaluation only: fixed keys and passwords, plain http. Do not expose it to a network.
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: hub, POSTGRES_USER: hub, POSTGRES_PASSWORD: demo }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  api:
+    build: ./backend
+    environment:
+      ENV: dev
+      DEMO_MODE: "true"
+      DATABASE_URL: postgresql+psycopg://hub:demo@db:5432/hub
+      REDIS_URL: redis://redis:6379/0
+      HUB_SECRET_KEY: demo-only-key-do-not-use-in-production-0001
+      PUBLIC_URL: http://localhost:8080
+      COOKIE_SECURE: "false"
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [api]

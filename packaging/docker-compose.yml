@@ -1,0 +1,56 @@
+# PBIRS Hub 0.8.0 — развёртывание.
+# Образы pbirs-hub-api и pbirs-hub-web собирает install.sh из build/ (базовые образы и пакеты скачиваются),
+# postgres и redis скачиваются из реестра при первом запуске.
+name: pbirs-hub
+
+x-hub: &hub
+  image: pbirs-hub-api:${HUB_VERSION:-0.8.0}
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://hub:${POSTGRES_PASSWORD}@db:5432/hub
+    REDIS_URL: redis://redis:6379/0
+    KRB5_CLIENT_KTNAME: /run/secrets/pbirs.keytab
+  volumes:
+    - ./certs:/certs:ro                 # корпоративный CA (*.crt)
+    - ./secrets:/run/secrets:ro         # pbirs.keytab для Kerberos
+    - ./krb5.conf:/etc/krb5.conf:ro
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_started }
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hub
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  api:
+    <<: *hub
+
+  worker:
+    <<: *hub
+    command: ["python", "-m", "app.worker"]
+    healthcheck: { disable: true }
+
+  web:
+    image: pbirs-hub-web:${HUB_VERSION:-0.8.0}
+    restart: unless-stopped
+    ports: ["${HUB_BIND:-127.0.0.1}:${HUB_PORT:-8080}:8080"]
+    depends_on: [api]
+
+volumes:
+  pgdata:

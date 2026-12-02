@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  images:
+    name: Images to GHCR
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - name: api
+            context: backend
+          - name: web
+            context: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/pbirs-hub-${{ matrix.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  assets:
+    name: Agent zip and deployment package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Version from tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Windows agent
+        run: |
+          AGENT_VERSION=$(grep -oP '(?<=<Version>)[^<]+' agent-windows/PbirsHub.Agent.csproj)
+          dotnet publish agent-windows/PbirsHub.Agent.csproj -c Release -p:EnableWindowsTargeting=true \
+            -o out/pbirs-hub-agent/publish
+          cp agent-windows/install.ps1 agent-windows/README.md out/pbirs-hub-agent/
+          rm -f out/pbirs-hub-agent/publish/*.pdb
+          (cd out && zip -qr "../pbirs-hub-agent-$AGENT_VERSION.zip" pbirs-hub-agent)
+      - name: Deployment package
+        run: VERSION=$VERSION bash build-package.sh
+      - name: Checksums
+        run: sha256sum pbirs-hub-agent-*.zip dist/pbirs-hub-deploy-*.tar.gz | sed 's#dist/##' > SHA256SUMS
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="## $VERSION" '$0 ~ "^## " {p = (index($0, v) == 1)} p' CHANGELOG.md | tail -n +2 > notes.md
+          gh release create "$GITHUB_REF_NAME" --title "PBIRS Hub $VERSION" --notes-file notes.md \
+            pbirs-hub-agent-*.zip dist/pbirs-hub-deploy-*.tar.gz SHA256SUMS

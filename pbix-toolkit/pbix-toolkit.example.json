@@ -1,0 +1,15 @@
+{
+  // Рекомендуется LLM-шлюз хаба: ключ провайдера остаётся на сервере, запросы в аудите.
+  "Llm": {
+    "BaseUrl": "https://pbirs-hub.corp.local/llm/v1",
+    "ApiKey": "hubp_...",
+    "Model": "qwen3-coder",
+    "Temperature": 0.2,
+    "TimeoutSeconds": 300
+  },
+  "Safety": {
+    "AllowWrite": false,
+    "MetadataOnly": false,
+    "MaxRows": 50
+  }
+}

@@ -1,0 +1,63 @@
+# PBIRS Hub (сборка из исходников): docker compose up -d --build
+# Готовый пакет из образов: ./build-package.sh → dist/pbirs-hub-deploy-<версия>.tar.gz
+# TLS: поставьте перед web корпоративный обратный прокси (или deploy/Caddyfile) с сертификатом хаба.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hub
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub"]
+      interval: 10s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://hub:${POSTGRES_PASSWORD}@db:5432/hub
+      REDIS_URL: redis://redis:6379/0
+      KRB5_CLIENT_KTNAME: /run/secrets/pbirs.keytab
+    volumes:
+      - ./deploy/certs:/certs:ro            # корпоративный CA (*.crt)
+      - ./deploy/secrets:/run/secrets:ro    # pbirs.keytab
+      - ./deploy/krb5.conf:/etc/krb5.conf:ro
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    build: ./backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://hub:${POSTGRES_PASSWORD}@db:5432/hub
+      REDIS_URL: redis://redis:6379/0
+      KRB5_CLIENT_KTNAME: /run/secrets/pbirs.keytab
+    volumes:
+      - ./deploy/certs:/certs:ro            # корпоративный CA (*.crt)
+      - ./deploy/secrets:/run/secrets:ro    # pbirs.keytab
+      - ./deploy/krb5.conf:/etc/krb5.conf:ro
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
