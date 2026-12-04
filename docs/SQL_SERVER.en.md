@@ -18,13 +18,13 @@ The hub only reads. It never writes to or changes the ReportServer database.
 
 | What | Why |
 |---|---|
-| A read‑only login (a SQL login or an AD service account) | The hub connects with it |
+| A read-only login (a SQL login or an AD service account) | The hub connects with it |
 | `SELECT` on 5–6 objects of the ReportServer database | See the script below |
 | The instance TCP port open from the hub server | Usually 1433 |
 | A SQL Server certificate the hub trusts | Encryption with `Encrypt=yes` |
 | PBIRS execution logging turned on | The source of all analytics |
 
-## 2. Login and permissions: ready‑made script
+## 2. Login and permissions: ready-made script
 
 The hub generates the script: **Settings → PBIRS → What to configure on SQL Server → Download .sql**. The login
 and database name are filled in from your connection string. In the source tree it is
@@ -51,7 +51,7 @@ GRANT SELECT ON dbo.ConfigurationInfo TO [pbirs_hub_ro];  -- optional
 because both have the same owner (`dbo`).
 
 If it is easier for the admin to grant a role, `ALTER ROLE db_datareader ADD MEMBER [pbirs_hub_ro];` also works.
-It is broader than needed, but still read‑only.
+It is broader than needed, but still read-only.
 
 At the end the script checks access as the new login (`EXECUTE AS LOGIN`). All three queries must return rows
 without errors.
@@ -120,7 +120,7 @@ The container runs on Linux, so Windows authentication goes through Kerberos:
    `setspn -L <SQL Server service account>`.
 3. Use a connection string without UID and PWD: `...;Trusted_Connection=yes;Encrypt=yes`.
 
-If Kerberos is a struggle, use a SQL login. It is read‑only and just as good.
+If Kerberos is a struggle, use a SQL login. It is read-only and just as good.
 
 ## 7. Common errors
 

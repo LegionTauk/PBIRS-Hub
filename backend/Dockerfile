@@ -1,16 +1,16 @@
 # syntax=docker/dockerfile:1
-# PBIRS Hub — api и worker (один образ, разные команды). Ubuntu 24.04 LTS + Python 3.12.
+# PBIRS Hub api and worker (one image, different commands). Ubuntu 24.04 LTS + Python 3.12.
 FROM ubuntu:24.04
 
-# APT_HTTPS=1 — ставить пакеты по HTTPS (если сборка идёт через прокси, пропускающий только HTTPS).
-# CA прокси для сборки передаётся секретом и в образ не попадает:
+# APT_HTTPS=1: install packages over HTTPS (for build proxies that allow HTTPS only).
+# The build proxy CA is passed as a secret and is not copied into the image:
 #   docker build --secret id=buildca,src=proxy-ca.crt --build-arg APT_HTTPS=1 ...
-# Корпоративный CA для работы монтируется при запуске в /certs (см. docker-entrypoint.sh).
+# The corporate CA for runtime is mounted into /certs at start (see docker-entrypoint.sh).
 ARG APT_HTTPS=0
 ENV DEBIAN_FRONTEND=noninteractive ACCEPT_EULA=Y PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH
 
-# ODBC Driver 18 for SQL Server (ReportServer на SQL 2019) + Kerberos для Windows-аутентификации в PBIRS
+# ODBC Driver 18 for SQL Server (ReportServer database) + Kerberos for Windows authentication to PBIRS
 RUN --mount=type=secret,id=buildca,required=false set -eux; \
     if [ "$APT_HTTPS" = "1" ]; then \
       sed -i 's#http://#https://#g' /etc/apt/sources.list.d/ubuntu.sources; \
@@ -31,7 +31,7 @@ RUN --mount=type=secret,id=buildca,required=false set -eux; \
 
 WORKDIR /app
 COPY requirements.txt .
-# компилятор и заголовки нужны только для сборки gssapi — ставим, собираем, удаляем в одном слое
+# the compiler and headers are needed only to build gssapi: install, build and remove in one layer
 RUN --mount=type=secret,id=buildca,required=false set -eux; \
     if [ -f /run/secrets/buildca ]; then export PIP_CERT=/run/secrets/buildca; fi; \
     if [ "$APT_HTTPS" = "1" ]; then \

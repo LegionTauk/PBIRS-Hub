@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Сборка лёгкого пакета развёртывания (без образов, ~1 МБ):
-#   исходники API + уже собранный фронтенд + compose + install.sh.
-# Образы собираются на сервере из скачиваемых базовых образов; postgres и redis скачиваются там же.
+# Builds the lightweight deployment package (no images, under 1 MB):
+#   API sources + the built frontend + compose + install.sh.
+# Images are built on the server from downloaded base images; postgres and redis are pulled there too.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION=${VERSION:-0.8.0}
@@ -14,6 +14,8 @@ cp packaging/docker-compose.yml packaging/install.sh packaging/README.md $OUT/
 cp .env.example $OUT/.env.example
 cp deploy/env.full.example $OUT/env.full.example
 cp docs/AUTH.md $OUT/AUTH.md
+cp docs/AUTH.ru.md $OUT/AUTH.ru.md
+cp packaging/README.ru.md $OUT/README.ru.md
 cp docs/SQL_SERVER.md $OUT/SQL_SERVER.md
 cp docs/SQL_SERVER.en.md $OUT/SQL_SERVER.en.md
 cp deploy/krb5.conf $OUT/krb5.conf

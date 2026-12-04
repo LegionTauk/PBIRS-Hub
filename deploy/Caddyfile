@@ -1,4 +1,4 @@
-# Вариант TLS-терминатора, если нет корпоративного прокси. Сертификат хаба — от корпоративного CA.
+# A TLS terminator if you have no corporate proxy. The hub certificate comes from your corporate CA.
 pbirs-hub.corp.local {
     tls /certs/hub.crt /certs/hub.key
     reverse_proxy web:8080 {

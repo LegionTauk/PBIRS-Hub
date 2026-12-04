@@ -1,166 +1,172 @@
-# PBIRS Hub 0.8.0 — пакет развёртывания (Docker)
+# PBIRS Hub 0.8.0: deployment package (Docker)
 
-Пакет лёгкий (~130 КБ): в нём нет готовых образов. `install.sh` собирает `pbirs-hub-api` и `pbirs-hub-web`
-прямо на сервере из `build/` — базовые образы (Ubuntu 24.04, nginx), пакеты apt, ODBC Driver 18 и pip
-скачиваются при сборке. PostgreSQL 16 и Redis 7 тоже скачиваются. Фронтенд уже собран, Node.js не нужен.
+**English** · [Русский](README.ru.md)
 
-| Файл | Что это |
+The package is small (about 300 KB) and contains no prebuilt images. `install.sh` builds `pbirs-hub-api` and
+`pbirs-hub-web` on the server from `build/`: base images (Ubuntu 24.04, nginx), apt packages, ODBC Driver 18 and
+pip packages are downloaded during the build. PostgreSQL 16 and Redis 7 are downloaded too. The frontend is
+already built, so Node.js is not needed.
+
+Prebuilt images are also published to GHCR with every release: `ghcr.io/legiontauk/pbirs-hub-api` and
+`ghcr.io/legiontauk/pbirs-hub-web`.
+
+| File | What it is |
 |---|---|
-| `install.sh` | Создаёт `.env` с паролями и ключами, собирает образы, запускает |
+| `install.sh` | Creates `.env` with passwords and keys, builds the images, starts the hub |
 | `docker-compose.yml` | db, redis, api, worker, web |
-| `.env.example` | Минимум для запуска (install.sh заполняет сам) |
-| `AUTH.md` | Вход, каталог, админка, что сделать в Keycloak и AD, аварийный доступ |
-| `env.full.example` | Все параметры, если хотите задать их в `.env`, а не в веб‑интерфейсе |
-| `build/api` | Исходники API и Dockerfile |
-| `build/web` | Собранный веб‑интерфейс и nginx |
-| `certs/` | Сюда корпоративный CA (`*.crt`) |
-| `secrets/` | Сюда `pbirs.keytab` для Kerberos |
-| `krb5.conf` | Kerberos: поправьте realm и контроллеры |
-| `Caddyfile.example` | Вариант TLS‑прокси, если нет корпоративного |
+| `.env.example` | The minimum to start (install.sh fills it in) |
+| `AUTH.md` | Sign-in, catalog, admin UI, what to do in Keycloak and AD, emergency access |
+| `SQL_SERVER.en.md` | SQL Server setup: read-only login, grants, network, common errors |
+| `env.full.example` | Every parameter, if you prefer `.env` to the web UI |
+| `build/api` | API sources and Dockerfile |
+| `build/web` | The built web UI and nginx |
+| `certs/` | Put your corporate CA (`*.crt`) here |
+| `secrets/` | Put `pbirs.keytab` for Kerberos here |
+| `krb5.conf` | Kerberos: set the realm and controllers |
+| `Caddyfile.example` | A TLS proxy option if you don't have a corporate one |
 
-## Требования
+## Requirements
 
-* Linux x86‑64, Docker 24+ с Compose v2, 2 vCPU, 4 ГБ RAM, 20 ГБ диска.
-* Доступ с сервера на время установки: Docker Hub (или зеркало), archive.ubuntu.com, packages.microsoft.com, pypi.org
-  (напрямую или через прокси: `HTTPS_PROXY=… bash install.sh`; прокси с подменой TLS — его CA в `certs/` и `APT_HTTPS=1`). В работе: LDAPS к контроллерам домена; HTTPS к Keycloak и PBIRS;
-  1433 к SQL Server с базой ReportServer; HTTPS к LLM.
+* Linux x86-64, Docker 24+ with Compose v2, 2 vCPU, 4 GB RAM, 20 GB disk.
+* Access from the server during installation: Docker Hub (or a mirror), archive.ubuntu.com,
+  packages.microsoft.com, pypi.org. Directly or through a proxy: `HTTPS_PROXY=… bash install.sh`. For a proxy that
+  intercepts TLS, put its CA into `certs/` and set `APT_HTTPS=1`.
+* At runtime: LDAPS to the domain controllers; HTTPS to Keycloak and PBIRS; 1433 (or the instance port) to the SQL
+  Server with the ReportServer database; HTTPS to the LLM.
 
-## Установка
+## Install
 
 ```bash
 tar xzf pbirs-hub-deploy-0.8.0.tar.gz && cd pbirs-hub-deploy
-cp /path/corp-ca.crt certs/      # если LDAPS/Keycloak/PBIRS на внутренних сертификатах
-bash install.sh                  # ~3–5 минут; в конце печатает логин и временный пароль admin
+cp /path/corp-ca.crt certs/      # if LDAPS/Keycloak/PBIRS use internal certificates
+bash install.sh                  # 3–5 minutes; prints the admin login and temporary password at the end
 ```
 
-`install.sh` сам создаёт `.env`: генерирует `POSTGRES_PASSWORD` и `HUB_SECRET_KEY` (ключ шифрования секретов,
-сохраните `.env` в надёжном месте). В конце он **один раз** печатает логин и временный пароль первого
-администратора — пароль нигде не сохраняется. Ничего заполнять перед установкой не нужно.
+`install.sh` creates `.env` by itself: it generates `POSTGRES_PASSWORD` and `HUB_SECRET_KEY` (the key that encrypts
+stored secrets; keep `.env` somewhere safe). At the end it prints the login and temporary password of the first
+administrator **once**; the password is not stored anywhere. Nothing needs to be filled in before installation.
 
-Если открываете хаб по `http://сервер:8080` без TLS‑прокси, поставьте в `.env` `COOKIE_SECURE=false` и
-`HUB_BIND=0.0.0.0`, затем `docker compose up -d`.
+If you open the hub at `http://server:8080` without a TLS proxy, set `COOKIE_SECURE=false` and `HUB_BIND=0.0.0.0`
+in `.env`, then run `docker compose up -d`.
 
-## Первый вход и настройка
+## First sign-in and setup
 
-1. Откройте `http://<сервер>:8080/login?local=1`, войдите напечатанным логином и паролем, задайте свой пароль.
-2. **Настройки → Вход и каталог**: Обзор, Keycloak, Active Directory, Группы и роли, Сертификаты УЦ,
-   Локальные учётки, Фото сотрудников, Проверка сотрудника, Журнал изменений. **Подключения хаба**: Общее,
-   PBIRS, Оповещения, LLM.
-   * У разделов есть «Проверить» — работает с несохранёнными значениями, ничего не сохраняя.
-   * Внизу закреплена панель «Изменено / Причина / Отменить / Проверить и сохранить». Если сохранение
-     может лишить доступа (не прошла проверка, вы выключаете свой способ входа…), хаб предупредит и
-     попросит «Сохранить всё равно».
-   * В разделе Keycloak — «Что настроить в Keycloak»: задание и JSON клиента для импорта.
-3. Подробно, включая задание для администраторов Keycloak и AD и расшифровку ошибок, — `AUTH.md`.
+1. Open `http://<server>:8080/login?local=1`, sign in with the printed login and password, and set your own
+   password.
+2. **Settings → Sign-in and catalog**: Overview, Keycloak, Active Directory, Groups and roles, CA certificates,
+   Local accounts, Employee photos, User check, Change log. **Hub connections**: General, PBIRS, Alerts, LLM.
+   * Each section has **Check**, which works with unsaved values and saves nothing.
+   * A bar at the bottom shows what changed, the reason, **Cancel** and **Check and save**. If saving could lock
+     someone out (a check failed, you are turning off your own sign-in method…), the hub warns you and asks you to
+     **Save anyway**.
+   * The Keycloak section has **What to configure in Keycloak**: instructions and a client JSON to import.
+3. Details, including instructions for the Keycloak and AD admins and an error reference, are in `AUTH.md`.
 
-### Что подготовить заранее
+### What to prepare in advance
 
-1. **Keycloak**: confidential client `pbirs-hub`, redirect `https://<хаб>/auth/callback`, PKCE S256,
-   mapper *Audience* на этот клиент (иначе `aud=account` и вход не пройдёт).
-2. **AD**: сервисная учётка только на чтение , группы `PBIRS-Hub-Admins` и `PBIRS-Hub-Auditors`.
-3. **SQL Server 2019**: логин только на чтение в базе `ReportServer`, строка подключения — в Настройках. Готовый
-   скрипт прав и пошаговая инструкция — `SQL_SERVER.md` в пакете и «Настройки → PBIRS → Что настроить на SQL Server».
-4. **PBIRS**: учётке `svc-pbirs-hub` роли *System User* и *Browser* на корне.
-   * Kerberos (рекомендуется): keytab
-     `ktpass /princ svc-pbirs-hub@CORP.LOCAL /mapuser CORP\svc-pbirs-hub /pass * /ptype KRB5_NT_PRINCIPAL /crypto AES256-SHA1 /out pbirs.keytab`
-     → `secrets/pbirs.keytab`, поправить `krb5.conf`.
-   * Или проще: NTLM и логин/пароль сервисной учётки в Настройках.
+1. **Keycloak**: a confidential client `pbirs-hub`, redirect `https://<hub>/auth/callback`, PKCE S256, an
+   *Audience* mapper for this client (otherwise `aud=account` and sign-in fails).
+2. **AD**: a read-only service account, groups `PBIRS-Hub-Admins` and `PBIRS-Hub-Auditors`.
+3. **SQL Server**: a read-only login on the `ReportServer` database; the connection string goes into Settings. The
+   grant script and step-by-step guide are in `SQL_SERVER.en.md` and in Settings → PBIRS → What to configure on SQL
+   Server.
+4. **PBIRS**: give `svc-pbirs-hub` the *System User* and *Browser* roles on the root.
+   * Kerberos (recommended): create a keytab with
+     `ktpass /princ svc-pbirs-hub@CORP.LOCAL /mapuser CORP\svc-pbirs-hub /pass * /ptype KRB5_NT_PRINCIPAL /crypto AES256-SHA1 /out pbirs.keytab`,
+     put it into `secrets/pbirs.keytab`, and edit `krb5.conf`.
+   * Or simpler: NTLM with the service account login and password in Settings.
 
 ## TLS
 
-Веб‑интерфейс слушает `127.0.0.1:8080` без TLS. Опубликуйте его через корпоративный обратный прокси с
-сертификатом хаба (заголовок `X-Forwarded-Proto: https`) или через `Caddyfile.example`. Внешний адрес `https://…` укажите в Настройках → Общее.
+The web UI listens on `127.0.0.1:8080` without TLS. Publish it through a corporate reverse proxy with the hub
+certificate (header `X-Forwarded-Proto: https`) or through `Caddyfile.example`. Set the external `https://…`
+address in Settings → General.
 
-## Обслуживание
+## Maintenance
 
 ```bash
-docker compose ps                         # состояние
-docker compose logs -f api worker         # журналы
-docker compose exec api python -m app.manage set-password admin    # временный пароль (забыли пароль)
-docker compose exec api python -m app.manage identity-reset        # сломали настройки входа → значения .env
-docker compose exec api python -m app.manage audit-verify          # проверить цепочку журнала аудита
-docker compose exec api python -m app.manage add-admin <логин AD>
-docker compose exec api python -m app.manage agent-token <сервер>
+docker compose ps                         # status
+docker compose logs -f api worker         # logs
+docker compose exec api python -m app.manage set-password admin    # temporary password (forgot password)
+docker compose exec api python -m app.manage identity-reset        # broken sign-in settings → back to .env values
+docker compose exec api python -m app.manage audit-verify          # verify the audit log chain
+docker compose exec api python -m app.manage add-admin <AD login>
+docker compose exec api python -m app.manage agent-token <server>
 docker compose exec api python -m app.manage sync-ad
-docker compose exec db pg_dump -U hub hub | gzip > backup-$(date +%F).sql.gz   # резервная копия
+docker compose exec db pg_dump -U hub hub | gzip > backup-$(date +%F).sql.gz   # backup
 ```
 
-Обновление: распакуйте новый пакет рядом, перенесите `.env`, `certs/`, `secrets/`, запустите `bash install.sh`.
-Данные лежат в томе `pbirs-hub_pgdata` и сохраняются.
+Upgrade: unpack the new package next to the old one, move `.env`, `certs/` and `secrets/` over, and run
+`bash install.sh`. Data lives in the `pbirs-hub_pgdata` volume and is kept.
 
-Если Keycloak недоступен — вход паролем домена или локальной учёткой: `https://<хаб>/login?local=1`.
+If Keycloak is down, sign in with a domain password or a local account: `https://<hub>/login?local=1`.
 
-### Язык интерфейса
+### Interface language
 
-Хаб работает на русском и английском. Язык берётся из браузера; переключатель RU / EN — внизу левой панели и на
-странице входа (выбор запоминается в браузере). На выбранном языке приходят и тексты анализа, рекомендации,
-выгрузки в Excel и ответ ИИ. Язык писем и вебхуков с оповещениями — «Настройки → Оповещения → Язык писем и вебхуков».
-Пути отчётов, логины и строки журналов PBIRS не переводятся.
+The hub speaks English and Russian. The language comes from the browser; the RU / EN switch is at the bottom of
+the left panel and on the sign-in page (the choice is remembered in the browser). Analysis texts,
+recommendations, Excel exports and AI answers follow the selected language. The language of alert emails and
+webhooks is set in Settings → Alerts. Report paths, logins and PBIRS log lines are not translated.
 
-### Место на диске и срочная очистка
+### Disk space and emergency cleanup
 
-«Настройки → Общее → Место, которое занимает хаб»: размер базы и каждой таблицы истории (журналы агента, выполнения
-отчётов, метрики, проверки, обновления, закрытые оповещения, учёт LLM, синхронизации), сколько в них записей и дата
-самой старой, память Redis и свободное место на диске сервера.
+Settings → General → **Space used by the hub** shows the size of the database and of each history table (agent
+logs, report executions, metrics, probes, refreshes, closed alerts, LLM usage, syncs), their row counts and oldest
+date, Redis memory, and free disk space on the server.
 
-Обычно история старше «Хранить историю, дней» удаляется сама раз в сутки. Если место нужно освободить срочно,
-администратор отмечает данные, выбирает «старше N дней» (или «все») и указывает причину — очистка попадает в журнал
-аудита. Журнал аудита и открытые оповещения не удаляются никогда.
+History older than "Keep history, days" is deleted automatically once a day. To free space urgently, an
+administrator selects the data, chooses "older than N days" (or "all") and gives a reason; the cleanup is
+recorded in the audit log. The audit log and open alerts are never deleted.
 
-После удаления Postgres переиспользует освободившееся место сам, но файл базы не уменьшается. Чтобы вернуть место
-диску, выберите «сжать таблицы — VACUUM FULL»: таблицы на это время блокируются (на больших журналах — минуты),
-и нужен запас свободного места примерно с размер сжимаемой таблицы.
+After deletion Postgres reuses the freed space, but the database files do not shrink. To give space back to the
+disk, choose "compact tables (VACUUM FULL)". The tables are locked meanwhile (minutes for large logs), and you need
+free space roughly the size of the table being compacted.
 
-## Страница отчёта
+## Report page
 
-Всё по отчёту — на его странице (клик по отчёту в списке «Отчёты»), вкладки:
+Everything about a report is on its page (click a report in the Reports list), in tabs:
 
-* **Анализ и рекомендации** — что не так и что сделать (ошибки и их причина, медленная работа, замедление,
-  неработающие обновления и подписки, отчёт не открывают), выводы по времени выполнения и вывод по журналам PBIRS.
-  Кнопка «Вывод от ИИ» работает по цепочке: сначала внутренняя LLM из «Настройки → LLM»; если её нет или она не
-  ответила — запасная (Anthropic или любой OpenAI‑совместимый API, включается там же отдельно); если нет и её —
-  показывается разбор по правилам без ИИ. Во внешнюю модель логины, имена серверов, адреса и IP уходят заменёнными
-  на метки (`<user1>`, `<host1>`), в ответе они подставляются обратно; отключается настройкой «Скрывать логины…».
-* **Посещения и ошибки** — кто и когда открывал, ошибки по типам с объяснением, фильтры (пользователь, тип или код
-  ошибки), выгрузка в Excel.
-* **Журналы PBIRS** — записи журналов сервера по этому отчёту с анализом: основная причина, что сделать, повторяющиеся
-  ошибки без известного шаблона; фильтры и поиск. Записи присылает агент хаба (папка `agent` рядом с пакетом).
-  Записи, где отчёт назван явно, видят все, у кого есть доступ к отчёту; ошибки сервера в ту же минуту без упоминания
-  отчёта — только администраторы и аудиторы.
-* **Обновления и подписки** — история обновлений данных с причиной каждой ошибки.
+* **Analysis and recommendations**: what is wrong and what to do (errors and their cause, slowness, slowdowns,
+  failing refreshes and subscriptions, reports nobody opens), render time findings and the PBIRS log summary. The
+  **AI conclusion from logs and errors** button works as a chain: first the internal LLM from Settings → LLM; if it is not configured
+  or does not answer, the fallback LLM (Anthropic or any OpenAI-compatible API, enabled separately in the same
+  section); if there is none, a rule-based analysis without AI. Logins, server names, addresses and IPs are
+  replaced with labels (`<user1>`, `<host1>`) before they reach the external model, and restored in the answer;
+  this is controlled by "Hide logins, servers and addresses".
+* **Visits and errors**: who opened the report and when, errors by type with explanations, filters (user, error
+  type or code), Excel export.
+* **PBIRS logs**: server log entries about this report with analysis: the main cause, what to do, repeating
+  errors without a known pattern; filters and search. The entries come from the hub agent. Entries that name the
+  report are visible to everyone with access to the report; server errors in the same minute that don't name it
+  are visible only to administrators and auditors.
+* **Refreshes and subscriptions**: data refresh history with the cause of each failure.
 
-«Выгрузить в Excel» в шапке отчёта даёт один файл: анализ и рекомендации, посещения, сводку по ошибкам и записи
-журналов. В списке «Отчёты» колонка «Проблемы» показывает главное, что найдено по каждому отчёту.
+**Export to Excel** in the report header gives one file: analysis and recommendations, views, an error summary and
+log entries. In the Reports list the Problems column shows the main finding for each report.
 
-## Агент на сервере PBIRS (журналы, метрики)
+## Agent on the PBIRS server (logs, metrics)
 
-Архив `pbirs-hub-agent-<версия>.zip`: распакуйте на сервере PBIRS и от администратора запустите
-`.\install.ps1 -HubUrl https://<хаб> -Token <токен>` (токен — «Администрирование → Агенты»). Агент только
-отправляет данные в хаб (исходящий HTTPS), входящих портов не нужно.
+The `pbirs-hub-agent-<version>.zip` archive is attached to each GitHub release. Unpack it on the PBIRS server and
+run, as an administrator, `.\install.ps1 -HubUrl https://<hub> -Token <token>` (get the token in Administration →
+Agents). The agent only sends data to the hub (outbound HTTPS); no inbound ports are needed.
 
-## Страница «Отчёты»
+## Reports page
 
-Список отчётов берётся из каталога PBIRS (база ReportServer, а если она недоступна — REST API PBIRS; источник и время
-обновления видны внизу страницы). Время выполнения, ошибки и просмотры берутся только из журнала `ExecutionLog3`
-в базе ReportServer: пока нет доступа к SQL, эти колонки пустые. Сотрудник видит только отчёты, на которые у него есть
-права в PBIRS и выдача в хабе. Фильтры: период (в том числе свои даты), папка, тип, только с ошибками, медленные,
-открывали/не открывали. В карточке отчёта: среднее, минимум, максимум, медиана и 95‑й процентиль, по дням, по фазам
-(данные, обработка, отрисовка), типы ошибок с объяснением и советом, выводы.
+The report list comes from the PBIRS catalog (the ReportServer database, or the PBIRS REST API if the database is
+not reachable; the source and the update time are shown at the bottom of the page). Execution times, errors and
+views come only from `ExecutionLog3` in the ReportServer database: until SQL access works, those columns are empty.
+An employee sees only reports they have PBIRS permissions for and a hub grant. Filters: period (including custom
+dates), folder, type, with errors only, slow, opened / not opened.
 
-## Если на «Обзоре» нули или ошибки сборщиков
+## If the Overview shows zeros or collector errors
 
-* **catalog / executions: `Login timeout expired (HYT00)`** — хаб не достучался до SQL Server с базой ReportServer.
-  Нажмите «Проверить» в «Настройки → PBIRS»: проверка покажет по шагам DNS, TCP‑порт и вход. Частые причины:
-  межсетевой экран между сервером хаба и SQL (TCP 1433 или порт экземпляра); именованный экземпляр без порта
-  (укажите `SERVER=host,порт` — UDP 1434 обычно закрыт); имя SQL‑сервера не разрешается DNS внутри контейнера.
-  Проверка с сервера хаба: `docker compose exec api python -c "import socket; socket.create_connection(('sql-host', 1433), 5); print('ok')"`.
-  Пока каталог не загружен, сотрудники видят нули: права на отчёты берутся из базы ReportServer.
-* **refreshes: `405 Method Not Allowed` на `CacheRefreshPlans`** — с 0.5.1 хаб сам переходит на сбор планов по каждому
-  Power BI‑отчёту.
-* **У сотрудника ошибка вида «Номер запроса …»** — найдите номер в `docker compose logs api | grep <номер>`.
-
-## Проверено
-
-Пакет установлен с нуля в чистом Docker (сборка образов без кэша): все пять контейнеров поднимаются, API отвечает `healthy`,
-веб‑интерфейс открывается и проксирует API. Сборщики без PBIRS ожидаемо пишут ошибки подключения на странице
-«Обзор». С реальными Keycloak, AD, PBIRS и SQL Server пакет не запускался.
+* **catalog / executions: `Login timeout expired (HYT00)`**: the hub cannot reach the SQL Server with the
+  ReportServer database. Click **Check SQL** in Settings → PBIRS: it checks DNS, the TCP port and the login step by
+  step. Common causes: a firewall between the hub and SQL Server (TCP 1433 or the instance port); a named instance
+  without a port (use `SERVER=host,port`, UDP 1434 is usually blocked); the SQL Server name does not resolve in the
+  container. Check from the hub server:
+  `docker compose exec api python -c "import socket; socket.create_connection(('sql-host', 1433), 5); print('ok')"`.
+  Until the catalog loads, employees see zeros, because report permissions come from the ReportServer database.
+* **refreshes: `405 Method Not Allowed` on `CacheRefreshPlans`**: since 0.5.1 the hub falls back to collecting plans
+  per Power BI report.
+* **An employee sees an error with a request number**: find it with `docker compose logs api | grep <number>`.

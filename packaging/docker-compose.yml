@@ -1,6 +1,6 @@
-# PBIRS Hub 0.8.0 — развёртывание.
-# Образы pbirs-hub-api и pbirs-hub-web собирает install.sh из build/ (базовые образы и пакеты скачиваются),
-# postgres и redis скачиваются из реестра при первом запуске.
+# PBIRS Hub 0.8.0 deployment.
+# install.sh builds the pbirs-hub-api and pbirs-hub-web images from build/ (base images and packages are downloaded);
+# postgres and redis are pulled from the registry on first start.
 name: pbirs-hub
 
 x-hub: &hub
@@ -12,8 +12,8 @@ x-hub: &hub
     REDIS_URL: redis://redis:6379/0
     KRB5_CLIENT_KTNAME: /run/secrets/pbirs.keytab
   volumes:
-    - ./certs:/certs:ro                 # корпоративный CA (*.crt)
-    - ./secrets:/run/secrets:ro         # pbirs.keytab для Kerberos
+    - ./certs:/certs:ro                 # corporate CA (*.crt)
+    - ./secrets:/run/secrets:ro         # pbirs.keytab for Kerberos
     - ./krb5.conf:/etc/krb5.conf:ro
   depends_on:
     db: { condition: service_healthy }
@@ -26,7 +26,7 @@ services:
     environment:
       POSTGRES_DB: hub
       POSTGRES_USER: hub
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hub"]

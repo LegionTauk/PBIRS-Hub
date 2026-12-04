@@ -1,6 +1,6 @@
-# PBIRS Hub (сборка из исходников): docker compose up -d --build
-# Готовый пакет из образов: ./build-package.sh → dist/pbirs-hub-deploy-<версия>.tar.gz
-# TLS: поставьте перед web корпоративный обратный прокси (или deploy/Caddyfile) с сертификатом хаба.
+# PBIRS Hub (build from source): docker compose up -d --build
+# Deployment package: ./build-package.sh → dist/pbirs-hub-deploy-<version>.tar.gz
+# TLS: put a corporate reverse proxy (or deploy/Caddyfile) with the hub certificate in front of web.
 services:
   db:
     image: postgres:16-alpine
@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_DB: hub
       POSTGRES_USER: hub
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hub"]
@@ -29,7 +29,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       KRB5_CLIENT_KTNAME: /run/secrets/pbirs.keytab
     volumes:
-      - ./deploy/certs:/certs:ro            # корпоративный CA (*.crt)
+      - ./deploy/certs:/certs:ro            # corporate CA (*.crt)
       - ./deploy/secrets:/run/secrets:ro    # pbirs.keytab
       - ./deploy/krb5.conf:/etc/krb5.conf:ro
     depends_on:
@@ -46,7 +46,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       KRB5_CLIENT_KTNAME: /run/secrets/pbirs.keytab
     volumes:
-      - ./deploy/certs:/certs:ro            # корпоративный CA (*.crt)
+      - ./deploy/certs:/certs:ro            # corporate CA (*.crt)
       - ./deploy/secrets:/run/secrets:ro    # pbirs.keytab
       - ./deploy/krb5.conf:/etc/krb5.conf:ro
     depends_on:

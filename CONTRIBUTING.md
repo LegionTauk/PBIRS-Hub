@@ -27,14 +27,14 @@ cd agent-windows && dotnet build -c Release    # if you touched the agent
 
 ## Translations
 
-The UI and server messages are written in Russian and translated to English. Every user‑visible string
+The UI and server messages are written in Russian and translated to English. Every user-visible string
 needs an English translation, and `backend/tests/test_i18n.py` fails if one is missing.
 
 * **Frontend**: wrap the text in `tr("…")` from `src/i18n.ts` and add the key to `frontend/src/i18n/en.json`.
   Use `{0}`, `{1}` for values: `tr("Отчётов: {0}", n)`.
-* **Backend**: write the Russian string as usual and add it to `backend/app/i18n/en.json`. f‑strings become
+* **Backend**: write the Russian string as usual and add it to `backend/app/i18n/en.json`. f-strings become
   templates: `f"Медленный отчёт {path}"` is translated with the key `"Медленный отчёт {0}"`. Build whole
-  sentences in one f‑string rather than gluing pieces together, so the template matches.
+  sentences in one f-string rather than gluing pieces together, so the template matches.
 * Strings that must not be translated (regular expressions, prompts, demo data) go to
   `backend/app/i18n/untranslated.json`.
 * Report paths, logins and PBIRS log lines are data and are never translated.
@@ -43,7 +43,7 @@ needs an English translation, and `backend/tests/test_i18n.py` fails if one is m
 
 * Python: type hints, short functions, no new dependencies without a reason.
 * TypeScript: strict mode, no `any` in new code where it can be avoided.
-* Keep the hub read‑only towards PBIRS and the ReportServer database.
+* Keep the hub read-only towards PBIRS and the ReportServer database.
 * Add or update a test for every behaviour change. External systems are mocked in tests.
 
 ## License

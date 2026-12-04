@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/LegionTauk/PBIRS-Hub/actions/workflows/ci.yml/badge.svg)](https://github.com/LegionTauk/PBIRS-Hub/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Monitoring and analytics for **Power BI Report Server** (on‑premises). PBIRS Hub shows who opens which reports,
+Monitoring and analytics for **Power BI Report Server** (on-premises). PBIRS Hub shows who opens which reports,
 how long they take to render and why they fail, which data refreshes and subscriptions are broken, and how the
 server itself is doing. Then it tells you what to fix, in plain language.
 
@@ -20,18 +20,18 @@ see everything, including server logs and metrics.
 * **Report page**:
   * **Analysis and recommendations**: errors and their likely cause, slow phases (data, processing, rendering),
     slowdowns compared with the previous period, broken refreshes, reports nobody opens.
-  * **Views and errors**: who opened the report and when, errors by type with explanations, Excel export.
+  * **Visits and errors**: who opened the report and when, errors by type with explanations, Excel export.
   * **PBIRS logs**: server log lines for this report, grouped, with the root cause and what to do.
-  * **AI explanation**, with a fallback chain: your internal LLM (any OpenAI‑compatible API), then an external
-    LLM (Anthropic or OpenAI‑compatible) with logins, hosts, emails and IPs masked, then a rule‑based analysis
+  * **AI explanation**, with a fallback chain: your internal LLM (any OpenAI-compatible API), then an external
+    LLM (Anthropic or OpenAI-compatible) with logins, hosts, emails and IPs masked, then a rule-based analysis
     if no LLM is available.
 * **Server**: CPU, memory, disks, Windows services and probe latency, collected by a small Windows agent that
   only makes outbound HTTPS calls.
 * **Alerts** by email and webhook when a refresh fails, a report slows down, the server is under pressure or
   PBIRS stops answering.
-* **Sign‑in**: Keycloak (OIDC), Active Directory password (LDAPS) or local accounts. Roles come from AD groups.
+* **Sign-in**: Keycloak (OIDC), Active Directory password (LDAPS) or local accounts. Roles come from AD groups.
   Report visibility follows PBIRS permissions, enforced on the server.
-* **Admin UI** for every setting, with "test before save", an audit log (hash chain), four‑eyes approval for
+* **Admin UI** for every setting, with "check before save", an audit log (hash chain), four-eyes approval for
   risky changes, and storage usage with manual cleanup.
 * **pbix toolkit**: a local MCP server and chat that lets an LLM read the model open in Power BI Desktop
   (Report Server edition), run DAX and suggest performance fixes.
@@ -71,12 +71,11 @@ Browser ──► web (React, nginx) ──► api (FastAPI) ──► PostgreSQ
                    Windows agent on the PBIRS server (.NET 10): metrics, services, PBIRS log errors (push, HTTPS)
 ```
 
-A `worker` container runs the collectors on a schedule. Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-(in Russian).
+A `worker` container runs the collectors on a schedule. Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Install
 
-Requirements: Linux x86‑64, Docker 24+ with Compose v2, 2 vCPU, 4 GB RAM, 20 GB disk.
+Requirements: Linux x86-64, Docker 24+ with Compose v2, 2 vCPU, 4 GB RAM, 20 GB disk.
 
 ```bash
 cp .env.example .env            # set POSTGRES_PASSWORD and HUB_SECRET_KEY (32+ characters)
@@ -84,7 +83,7 @@ docker compose up -d --build
 docker compose exec api python -m app.manage bootstrap-admin    # prints the first admin password once
 ```
 
-Or build the offline‑friendly deployment package, which has its own `install.sh` that generates the keys and
+Or build the offline-friendly deployment package, which has its own `install.sh` that generates the keys and
 prints the first admin password:
 
 ```bash
@@ -92,7 +91,7 @@ bash build-package.sh           # dist/pbirs-hub-deploy-<version>.tar.gz
 ```
 
 Then sign in at `http://<server>:8080/login?local=1` and configure everything in **Settings**: Keycloak, Active
-Directory, roles, CA certificates, PBIRS, alerts and LLM. Each section has a **Test** button that works on
+Directory, roles, CA certificates, PBIRS, alerts and LLM. Each section has a **Check** button that works on
 unsaved values.
 
 Put the hub behind a TLS reverse proxy (an example is in `deploy/Caddyfile`). For plain `http://` set
@@ -103,22 +102,24 @@ Put the hub behind a TLS reverse proxy (an example is in `deploy/Caddyfile`). Fo
 | System | What |
 |---|---|
 | PBIRS | A service account with *System User* and *Browser* on the root; a keytab for Kerberos, or NTLM |
-| SQL Server | A read‑only login on the `ReportServer` database. See [docs/SQL_SERVER.en.md](docs/SQL_SERVER.en.md); the hub also generates the script |
-| Active Directory | A read‑only service account; groups for hub admins and auditors |
+| SQL Server | A read-only login on the `ReportServer` database. See [docs/SQL_SERVER.en.md](docs/SQL_SERVER.en.md); the hub also generates the script |
+| Active Directory | A read-only service account; groups for hub admins and auditors |
 | Keycloak (optional) | A confidential client with PKCE and an *Audience* mapper. See [docs/AUTH.md](docs/AUTH.md) |
 | PBIRS server (optional) | The Windows agent: `agent-windows/install.ps1 -HubUrl https://<hub> -Token <token>` |
-| LLM (optional) | An OpenAI‑compatible endpoint, and/or an Anthropic or OpenAI key for the fallback |
+| LLM (optional) | An OpenAI-compatible endpoint, and/or an Anthropic or OpenAI key for the fallback |
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
-| [docs/SQL_SERVER.en.md](docs/SQL_SERVER.en.md) | SQL Server setup: read‑only login, grants, network, connection string, common errors |
-| [packaging/README.md](packaging/README.md) | Deployment package, maintenance commands, backups, storage cleanup (Russian) |
-| [docs/AUTH.md](docs/AUTH.md) | Sign‑in, roles, what to configure in Keycloak and AD, emergency access (Russian) |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture, data sources, permission model, security (Russian) |
-| [agent-windows/README.md](agent-windows/README.md) | Windows agent (Russian) |
-| [pbix-toolkit/README.md](pbix-toolkit/README.md) | LLM toolkit for Power BI Desktop (Russian) |
+| [docs/SQL_SERVER.en.md](docs/SQL_SERVER.en.md) | SQL Server setup: read-only login, grants, network, connection string, common errors |
+| [packaging/README.md](packaging/README.md) | Deployment package, maintenance commands, backups, storage cleanup |
+| [docs/AUTH.md](docs/AUTH.md) | Sign-in, roles, what to configure in Keycloak and AD, emergency access |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture, data sources, permission model, security |
+| [agent-windows/README.md](agent-windows/README.md) | Windows agent |
+| [pbix-toolkit/README.md](pbix-toolkit/README.md) | LLM toolkit for Power BI Desktop |
+
+Every document also has a Russian version next to it (`*.ru.md`).
 
 ## Development
 

@@ -7,8 +7,8 @@ PBIRS, вход через Keycloak + AD и набор для работы LLM �
 
 | Папка | Что внутри |
 |---|---|
-| `docs/ARCHITECTURE.md` | Архитектура, источники данных, модель прав, безопасность, что нужно от администраторов |
-| `docs/AUTH.md` | Вход, каталог, роли, задания для администраторов Keycloak и AD |
+| `docs/ARCHITECTURE.ru.md` | Архитектура, источники данных, модель прав, безопасность, что нужно от администраторов |
+| `docs/AUTH.ru.md` | Вход, каталог, роли, задания для администраторов Keycloak и AD |
 | `docs/SQL_SERVER.md` | Настройка SQL Server: логин только на чтение, права, сеть, типовые ошибки |
 | `backend/` | API и сборщики: Python 3.12 (Ubuntu 24.04 LTS), FastAPI, PostgreSQL, Redis |
 | `frontend/` | Веб‑интерфейс: React 19 + TypeScript |
@@ -32,7 +32,7 @@ docker compose up -d --build
 docker compose exec api python -m app.manage add-admin <ваш логин>
 ```
 
-Подробно: `deploy/README.md`. Агент: `agent-windows/README.md`. Набор для .pbix: `pbix-toolkit/README.md`.
+Подробно: `deploy/README.ru.md`. Агент: `agent-windows/README.ru.md`. Набор для .pbix: `pbix-toolkit/README.ru.md`.
 
 ## Разработка
 
