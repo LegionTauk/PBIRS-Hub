@@ -559,5 +559,9 @@
  "не задана: каталог и права будут читаться через REST API, журнала просмотров не будет": "not set: the catalog and permissions will be read through the REST API, and there will be no view log",
  "id сервера PBIRS; пусто — все серверы": "PBIRS server id; empty means all servers",
  "Название основного сервера": "Main server name",
- "Так он подписан в интерфейсе. Другие серверы добавляются на странице «Серверы»": "How it is labelled in the UI. Add other servers on the Servers page"
+ "Так он подписан в интерфейсе. Другие серверы добавляются на странице «Серверы»": "How it is labelled in the UI. Add other servers on the Servers page",
+ "Источник данных разорвал соединение во время обновления: обрыв сети, перезапуск или перегрузка источника, тайм‑аут или лимит запросов на его стороне.": "The data source closed the connection during refresh: a network drop, a restart or overload of the source, or a timeout or request limit on its side.",
+ "Проверьте журнал источника и сеть между PBIRS и источником в момент обновления; уменьшите объём запроса (фильтры, инкрементальное обновление) или перенесите обновление на время меньшей нагрузки; для API‑источников проверьте лимиты и тайм‑ауты.": "Check the source's log and the network between PBIRS and the source at refresh time; reduce the query volume (filters, incremental refresh) or move the refresh to a quieter time; for API sources, check limits and timeouts.",
+ "Первая ошибка: {0}": "First error: {0}",
+ "Разберите первую ошибку из полного текста: остальные строки обычно её последствия.": "Start with the first error in the full text: the other lines are usually its consequences."
 }

@@ -25,7 +25,7 @@ class LogItem(BaseModel):
     ts: datetime
     level: str = Field(default="ERROR", max_length=16)
     source: str = Field(default="", max_length=256)
-    message: str = Field(max_length=8000)
+    message: str = Field(max_length=32000)
 
 
 class Ingest(BaseModel):
@@ -33,7 +33,7 @@ class Ingest(BaseModel):
     ts: datetime
     metrics: dict[str, float] = Field(default_factory=dict, max_length=200)
     services: list[ServiceItem] = Field(default_factory=list, max_length=50)
-    logs: list[LogItem] = Field(default_factory=list, max_length=500)
+    logs: list[LogItem] = Field(default_factory=list, max_length=2000)
     agent_version: str = Field(default="", max_length=32)
 
 

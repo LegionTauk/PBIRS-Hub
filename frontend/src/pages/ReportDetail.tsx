@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { useServers } from "../servers";
 import { fmtDate, fmtMs, post } from "../api";
 import { useApi } from "../hooks";
+import RefreshRunDetails from "../RefreshRunDetails";
 import { PeriodPicker, TZ, TYPES, periodQuery } from "./Reports";
 
 export function ExecTable({ rows, showPath }: { rows: any[]; showPath?: boolean }) {
@@ -301,7 +302,7 @@ function LogsTab({ path, pq, ai }: { path: string; pq: string; ai: ReactNode }) 
       </div>
       <div className="card filters row wrap">
         <select value={level} onChange={(e) => setLevel(e.target.value)}>
-          <option value="">{tr("Ошибки и предупреждения")}</option><option value="ERROR">{tr("Только ошибки")}</option><option value="WARN">{tr("Только предупреждения")}</option>
+          <option value="">{tr("Все записи")}</option><option value="ERROR">{tr("Только ошибки")}</option><option value="WARN">{tr("Только предупреждения")}</option><option value="INFO">{tr("Ход обновлений и прочие сведения")}</option>
         </select>
         <select value={cause} onChange={(e) => setCause(e.target.value)}>
           <option value="">{tr("Любая причина")}</option>
@@ -316,7 +317,7 @@ function LogsTab({ path, pq, ai }: { path: string; pq: string; ai: ReactNode }) 
         {data.items.map((l: any) => (
           <details key={l.id} className="log-entry">
             <summary>
-              <span className={l.level === "ERROR" ? "bad-text" : "warn-text"}>{l.level}</span>{" "}
+              <span className={l.level === "ERROR" ? "bad-text" : l.level === "WARN" ? "warn-text" : "muted"}>{l.level}</span>{" "}
               <span className="muted">{fmtDate(l.ts)} · {l.host} · {l.source}{l.linked ? "" : tr(" · рядом по времени")}</span>{" "}
               {l.cause && <b>{l.cause.cause} </b>}
               <span>{l.summary}</span>
@@ -342,7 +343,7 @@ function RefreshTab({ data }: { data: any }) {
             {data.refreshes.map((r: any, i: number) => (
               <tr key={i} title={r.message}>
                 <td>{fmtDate(r.start)}</td><td>{fmtDate(r.end)}</td>
-                <td className={r.ok ? "good-text" : "bad-text"}>{r.status}{!r.ok && r.message ? `: ${r.message.slice(0, 300)}` : ""}</td>
+                <td className={r.ok ? "good-text" : "bad-text"}>{r.status}{!r.ok && r.message ? `: ${r.message.slice(0, 300)}` : ""}<RefreshRunDetails run={r} /></td>
                 <td>{r.cause ? <><b>{r.cause.cause}</b> <span className="muted">{r.cause.advice}</span></> : r.ok ? "" : "—"}</td>
               </tr>
             ))}

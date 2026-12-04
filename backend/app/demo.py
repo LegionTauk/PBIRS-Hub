@@ -118,7 +118,13 @@ def seed(db: Session, days: int = 30, rnd: random.Random | None = None) -> dict:
             ok = not (broken and d <= 3)
             db.add(RefreshRun(id=f"{pid}:{d}", plan_id=pid, item_path=path, owner="CONTOSO\\bi-admin", start_time=t,
                               end_time=t + timedelta(minutes=rnd.randint(2, 15)), status="Completed" if ok else "Failed",
-                              ok=ok, message="Completed data refresh" if ok else msg))
+                              ok=ok, message="Completed data refresh" if ok else
+                              "Several errors occured during data refresh. Please try again later or contact your "
+                              "administrator.",
+                              details="" if ok else f"SessionID: {uuid.uuid5(uuid.NAMESPACE_DNS, f'{path}:{d}')}\n"
+                              f"[0] -1055784932: {msg}\n"
+                              "[1] -1055784932: The command has been canceled.. The exception was raised by the "
+                              "IDbCommand interface."))
         db.add(RefreshPlan(id=pid, item_path=path, description="Nightly refresh", owner="CONTOSO\\bi-admin",
                            schedule="Daily at 03:00", last_run=(now - timedelta(days=1)).replace(hour=3, minute=0),
                            last_status=msg, ok=not broken))

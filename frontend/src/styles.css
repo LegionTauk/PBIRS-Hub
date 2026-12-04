@@ -229,3 +229,4 @@ td .badge { white-space: nowrap; text-decoration: none; }
 .server-card .kv b { font-size: 18px; }
 .server-card .kv span { color: var(--muted); font-size: 12px; }
 .server-tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 99px; background: rgba(47,111,222,.1); margin-right: 6px; white-space: nowrap; }
+.refresh-run { margin-top: 6px; color: var(--text); font-weight: normal; }

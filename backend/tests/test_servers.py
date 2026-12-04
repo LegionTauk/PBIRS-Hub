@@ -247,3 +247,31 @@ def test_filter_column_by_server():
     assert restrict(v, "") is v
     assert v.allows("branch", "/b") and not v.allows("default", "/b")
     assert sorted(v) == ["/a", "branch:/b"] and len(v) == 2
+
+
+def test_refresh_details_and_log_are_per_server(client, db, seed):
+    """Один и тот же план обновления на двух серверах: подробности ошибки и журнал обновления не смешиваются."""
+    from app.models import LogEvent
+    from app.monitoring.collectors import collect_refreshes
+    from app.pbirs import servers
+    from app.pbirs.rest import PbirsClient
+    from tests.test_hub import DETAILS, _refresh_client
+
+    _branch(db)
+    start = datetime.now(UTC) - timedelta(hours=2)
+    c, pid = _refresh_client(start, DETAILS)
+    collect_refreshes(db, c)
+    collect_refreshes(db, PbirsClient(transport=c.http._transport, server=servers.get(db, "branch")))
+    sid = "1dd45380-98c3-4550-8e8d-36b3f2698fdb"
+    db.add_all([LogEvent(server="default", host="pbirs01", ts=start + timedelta(seconds=10), level="ERROR",
+                         source="RSPowerBI", message=f"main SessionId {sid}"),
+                LogEvent(server="branch", host="branch01", ts=start + timedelta(seconds=10), level="ERROR",
+                         source="RSPowerBI", message=f"branch SessionId {sid}")])
+    db.commit()
+    login_as(client, "g-admin", "admin1")
+    runs = client.get("/api/refreshes").json()["runs"]
+    assert {r["server"] for r in runs} == {"default", "branch"} and all(r["details"] == DETAILS for r in runs)
+    for srv_id, host in (("default", "pbirs01"), ("branch", "branch01")):
+        log = client.get("/api/refreshes/log", params={"id": f"{pid}:42", "server": srv_id}).json()
+        assert log["run"]["server"] == srv_id
+        assert [e["host"] for e in log["items"]] == [host]

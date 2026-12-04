@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { fmtDate } from "../api";
 import { useApi } from "../hooks";
+import RefreshRunDetails from "../RefreshRunDetails";
 
 export default function Refreshes() {
   const [failed, setFailed] = useState(false);
@@ -43,7 +44,7 @@ export default function Refreshes() {
                     <td>{fmtDate(r.start)}</td><td><ServerTag id={r.server} />{r.path}</td>
                     <td>{r.start && r.end ? tr("{0} с", Math.round((+new Date(r.end) - +new Date(r.start)) / 1000)) : "—"}</td>
                     <td className={r.ok ? "good-text" : "bad-text"}>{r.status}</td>
-                    <td className="wrap-text">{r.message}</td>
+                    <td className="wrap-text">{r.message}{r.cause && <div><b>{r.cause.cause}</b> <span className="muted">{r.cause.advice}</span></div>}<RefreshRunDetails run={r} /></td>
                   </tr>
                 ))}
               </tbody>

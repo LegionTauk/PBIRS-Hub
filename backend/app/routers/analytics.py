@@ -14,7 +14,7 @@ from ..audit import audit
 from ..auth.deps import require_access, require_auditor
 from ..auth.principal import Principal
 from ..db import get_db
-from ..models import Execution, RefreshRun
+from ..models import Execution
 from ..monitoring import logs, recommend
 from ..monitoring.analysis import OK_STATUS, STATUS, classify
 from ..pbirs import servers as srv
@@ -106,11 +106,8 @@ def report_logs(path: str, days: int = Query(7, ge=1, le=366), date_from: date |
         Execution.status != OK_STATUS).order_by(Execution.time_start.desc()).limit(500)))
     events = logs.report_logs(db, path, since, until, err_times, include_unlinked=p.sees_everything, limit=5000,
                               server=server)
-    msgs = db.scalars(select(RefreshRun.message).where(RefreshRun.server == server, RefreshRun.item_path == path,
-                                                       RefreshRun.ok.is_(False),
-                                                       RefreshRun.start_time >= since, RefreshRun.start_time < until)
-                      ).all()
-    analysis = logs.analyze(events, path, logs.agent_status(db, server), list(msgs))
+    msgs = monitoring.failed_refresh_texts(db, path, since, until, server=server)
+    analysis = logs.analyze(events, path, logs.agent_status(db, server), msgs)
     shown = [e for e in events if (not level or e.level == level) and (not cause or e.cause == cause)
              and (not q or q.lower() in e.message.lower())]
     return {"from": monitoring._dt(since), "to": monitoring._dt(until), "analysis": analysis,
@@ -254,20 +251,26 @@ def explain(body: ExplainIn, p: Principal = Depends(require_access), db: Session
         "нераспознанные_ошибки_журналов": [{k: x[k] for k in ("count", "example")} for x in d["diagnosis"]["unknown"][:5]],
         "журналы_pbirs": [f"{x['ts']} {x['level']} {x['source']}: {x['message'][:1500]}"
                           for x in d["diagnosis"]["recent"][:20]],
+        "ошибки_обновления_данных": [{k: r[k] for k in ("start", "end", "status", "message")}
+                                     | {"details": r["details"][:3000]}
+                                     for r in d["refreshes"] if not r["ok"]][:5],
         "рекомендации": [{k: x[k] for k in ("title", "detail", "action")} for x in d["recommendations"]],
     }
     if i18n.LANG.get() == "en":
         keys = ["report", "period", "views", "error_rate_%", "time_ms", "phases_ms", "errors", "by_day",
-                "causes_from_logs_and_refreshes", "unrecognized_log_errors", "pbirs_logs", "recommendations"]
+                "causes_from_logs_and_refreshes", "unrecognized_log_errors", "pbirs_logs", "data_refresh_errors",
+                "recommendations"]
         facts = i18n.walk(dict(zip(keys, facts.values())))
         intro = ("You are a Power BI Report Server expert. From the report monitoring data, give a short conclusion in "
-                 "English: 1) what is happening; 2) the most likely causes, based on error codes and log lines; "
+                 "English: 1) what is happening; 2) the most likely causes, based on error codes, the full text of data "
+                 "refresh errors and log lines; "
                  "3) concrete steps to check and fix, in order. Do not invent facts that are not in the data; if there "
                  "is too little data, say so and suggest what to collect. Labels like <user1>, <host2> are hidden "
                  "values; keep them as they are.\n\nData:\n")
     else:
         intro = ("Ты эксперт по Power BI Report Server. По данным мониторинга отчёта дай короткий вывод на русском: "
-                 "1) что происходит; 2) наиболее вероятные причины с опорой на коды ошибок и строки журналов; "
+                 "1) что происходит; 2) наиболее вероятные причины с опорой на коды ошибок, полный текст ошибок обновления "
+                 "данных и строки журналов; "
                  "3) конкретные шаги, что проверить и исправить, по порядку. Не выдумывай факты, которых нет в данных; "
                  "если данных мало, так и скажи и предложи, что собрать. Метки вида <user1>, <host2> — скрытые "
                  "значения, оставляй их как есть.\n\nДанные:\n")

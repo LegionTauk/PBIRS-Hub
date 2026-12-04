@@ -46,6 +46,7 @@ _ADDED_COLUMNS = {
     "audit_log": {"prev_hash": "VARCHAR(64) DEFAULT ''", "hash": "VARCHAR(64) DEFAULT ''"},
     "log_events": {"item_path": "VARCHAR(850) DEFAULT ''", "cause": "VARCHAR(32) DEFAULT ''",
                    "digest": "VARCHAR(40) DEFAULT ''"},
+    "refresh_runs": {"details": "TEXT DEFAULT ''"},
 }
 # 0.9: несколько серверов PBIRS — у данных появился столбец server, существующие строки относятся к основному
 _SERVER_DDL = "VARCHAR(32) NOT NULL DEFAULT 'default'"

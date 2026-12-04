@@ -352,3 +352,124 @@ def test_sql_errors_are_explained():
     assert "1433" in explain(Exception("('HYT00', '[HYT00] Login timeout expired (0) (SQLDriverConnect)')"))
     assert server_of("DRIVER={x};SERVER=tcp:sql01.corp,1450;DATABASE=ReportServer") == ("sql01.corp", 1450, "")
     assert server_of("Server=sql01\\PBI;Database=ReportServer") == ("sql01", None, "PBI")
+
+
+# ------------------------------------------------------------------ полный текст ошибок обновления
+DETAILS = ("SessionID: 1dd45380-98c3-4550-8e8d-36b3f2698fdb\n"
+           "[0] -1055784932: Expression.Error: ES: connection closed / timeout после 5 попыток.. В интерфейсе "
+           "IDbCommand возникло исключение.\n"
+           "[1] -1055784932: The command has been canceled.. В интерфейсе IDbCommand возникло исключение.\n"
+           "[2] -1055129594: Текущая операция отменена, поскольку другая операция в данной транзакции "
+           "завершилась неудачно.")
+
+
+def _refresh_client(start: datetime, details: str | None):
+    from app.pbirs.rest import PbirsClient
+
+    pid = "22222222-2222-2222-2222-222222222222"
+    iso = start.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def handler(req: httpx.Request):
+        if req.url.path.endswith("/CacheRefreshPlans"):
+            return httpx.Response(200, json={"value": [{
+                "Id": pid, "CatalogItemPath": "/Финансы/P&L", "Owner": "CORP\\ivanov", "Description": "ночь",
+                "ScheduleDescription": "ежедневно", "LastRunTime": iso,
+                "LastStatus": "Several errors occured during data refresh. Please try again later or contact "
+                              "your administrator."}]})
+        if "History" in req.url.path:
+            h = {"SubscriptionHistoryId": 42, "StartTime": iso,
+                 "EndTime": (start + timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ"), "Status": "Failed",
+                 "Message": "Several errors occured during data refresh. Please try again later or contact your "
+                            "administrator."}
+            if details:
+                h["Details"] = details
+            return httpx.Response(200, json={"value": [h]})
+        return httpx.Response(404)
+
+    return PbirsClient(transport=httpx.MockTransport(handler)), pid
+
+
+def test_refresh_error_details_shown_and_analyzed(client, db, seed):
+    from app.models import LogEvent
+    from app.monitoring.collectors import collect_refreshes
+
+    start = now() - timedelta(hours=2)
+    c, pid = _refresh_client(start, DETAILS)
+    collect_refreshes(db, c)
+    db.add_all([
+        LogEvent(host="pbirs01", ts=start + timedelta(seconds=10), level="ERROR", source="RSPowerBI:session",
+                 message="Refresh failed. SessionId 1dd45380-98c3-4550-8e8d-36b3f2698fdb: connection closed"),
+        LogEvent(host="pbirs01", ts=start + timedelta(seconds=20), level="ERROR", source="msmdsrv",
+                 message="OLE DB or ODBC error: operation canceled"),
+        LogEvent(host="pbirs01", ts=start - timedelta(hours=1), level="ERROR", source="msmdsrv",
+                 message="unrelated, earlier"),
+    ])
+    db.commit()
+    login_as(client, "g-admin", "admin1")
+    run = client.get("/api/refreshes").json()["runs"][0]
+    assert run["details"] == DETAILS and run["session_id"] == "1dd45380-98c3-4550-8e8d-36b3f2698fdb"
+    assert run["error"].startswith("Expression.Error: ES: connection closed")
+    assert run["cause"]["key"] == "conn_closed"
+
+    log = client.get("/api/refreshes/log", params={"id": run["id"]}).json()
+    assert len(log["lines"]) == 3
+    assert [e["source"] for e in log["items"]] == ["RSPowerBI:session", "msmdsrv"]
+
+    d = client.get("/api/reports/detail", params={"path": "/Финансы/P&L", "days": 7}).json()
+    rec = next(r for r in d["recommendations"] if r["kind"] == "refresh")
+    assert "Первая ошибка: Expression.Error: ES: connection closed" in rec["detail"]
+    assert rec["metrics"]["session_id"] == "1dd45380-98c3-4550-8e8d-36b3f2698fdb"
+    assert any(x["key"] == "conn_closed" for x in d["diagnosis"]["causes"])
+
+    # аналитик с доступом к отчёту видит подробности, но не чужие строки журналов без упоминания отчёта
+    grant(db, "user:g-ivanov")
+    login_as(client, "g-ivanov", "ivanov")
+    log = client.get("/api/refreshes/log", params={"id": run["id"]}).json()
+    assert log["lines"] and [e["source"] for e in log["items"]] == ["RSPowerBI:session"]
+    login_as(client, "g-petrov", "petrov")
+    assert client.get("/api/refreshes/log", params={"id": run["id"]}).status_code in (403, 404)
+
+
+def test_refresh_details_from_catalog_when_rest_has_none(db, seed):
+    from app.models import RefreshRun
+    from app.monitoring import refresh_details
+    from app.monitoring.collectors import collect_refreshes
+
+    start = (now() - timedelta(hours=3)).replace(microsecond=0)
+    c, pid = _refresh_client(start, None)
+    collect_refreshes(db, c)
+    run = db.get(RefreshRun, ("default", f"{pid}:42"))
+    assert run.details == ""
+    # в базе время сервера без пояса (тут UTC+3) и без совпадения id — сопоставляем по времени
+    rows = [{"SubscriptionID": pid.upper(), "SubscriptionHistoryID": 999,
+             "StartTime": (start + timedelta(hours=3, seconds=1)).replace(tzinfo=None), "Details": DETAILS}]
+    assert refresh_details.fill_from_catalog(db, fetch=lambda ids, since: rows) == {"filled": 1}
+    db.refresh(run)
+    assert run.details == DETAILS
+
+
+def test_agent_ingest_info_and_event_log_lines(client, db, seed):
+    from app.auth import tokens
+    from app.models import LogEvent
+    from app.monitoring.collectors import cleanup
+
+    token, _ = tokens.issue(db, "agent", "a", host="PBIRS01")
+    long_stack = "ERROR: Refresh failed\n" + "   at Some.Frame()\n" * 1200  # ~22 000 символов
+    logs_ = [{"ts": now().isoformat(), "level": "INFO", "source": "msmdsrv",
+              "message": f"Processing of partition {i} started"} for i in range(1200)]
+    logs_ += [{"ts": now().isoformat(), "level": "ERROR", "source": "RSPowerBI", "message": long_stack},
+              {"ts": (now() - timedelta(days=40)).isoformat(), "level": "INFO", "source": "RSPowerBI",
+               "message": "Refresh started, old"},
+              {"ts": now().isoformat(), "level": "ERROR", "source": "EventLog:System:Service Control Manager",
+               "message": "[Service Control Manager 7031] The PowerBIReportServer service terminated unexpectedly."}]
+    payload = {"host": "PBIRS01", "ts": now().isoformat(), "logs": logs_}
+    r = client.post("/api/agent/ingest", json=payload, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200 and r.json()["logs"] == len(logs_), r.text
+    assert len(db.query(LogEvent).filter(LogEvent.source == "RSPowerBI", LogEvent.level == "ERROR").one().message) > 20000
+    cleanup(db)
+    assert db.query(LogEvent).filter(LogEvent.message == "Refresh started, old").count() == 0
+    assert db.query(LogEvent).count() == len(logs_) - 1
+    # на странице «Сервер» — только ошибки и предупреждения
+    login_as(client, "g-admin", "admin1")
+    srv = client.get("/api/server").json()["logs"]
+    assert srv and all(x["level"] != "INFO" for x in srv)

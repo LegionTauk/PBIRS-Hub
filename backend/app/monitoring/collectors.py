@@ -18,6 +18,7 @@ from ..pbirs.rest import PbirsClient
 from ..pbirs.servers import DEFAULT, ServerConfig
 from ..redis_client import get_redis
 from .alerts import raise_alert, resolve_alert
+from .refresh_details import fill_from_catalog, history_details, needs_details
 
 log = logging.getLogger(__name__)
 FAIL_WORDS = ("error", "fail", "exception", "ошибк", "сбой", "не удалось")
@@ -242,17 +243,20 @@ def collect_refreshes(db: Session, client: PbirsClient) -> dict:
         rec.last_run, rec.last_status = last_run, p.get("LastStatus") or ""
         rec.ok = not is_failure(rec.last_status)
         db.merge(rec)
-        if changed:
+        if changed or needs_details(db, pid, rec.ok, sid):
             for h in client.api(f"CacheRefreshPlans({pid})/History").get("value", []):
                 hid = f"{pid}:{h.get('SubscriptionHistoryId', h.get('Id'))}"
-                if db.get(RefreshRun, (sid, hid)) is not None:
+                details = history_details(h)
+                if (known := db.get(RefreshRun, (sid, hid))) is not None:
+                    if details and not known.details:
+                        known.details = details
                     continue
                 status = h.get("Status") or ""
                 ok = not is_failure(status) and not is_failure(h.get("Message"))
                 db.add(RefreshRun(server=sid, id=hid, plan_id=pid, item_path=h.get("CatalogItemPath") or path,
                                   owner=h.get("Owner") or rec.owner, start_time=parse_dt(h.get("StartTime")),
                                   end_time=parse_dt(h.get("EndTime")), status=status, ok=ok,
-                                  message=(h.get("Message") or "")[:4000]))
+                                  message=(h.get("Message") or "")[:4000], details=details))
                 new_runs += 1
         key = servers.alert_key(sid, f"refresh:{pid}")
         if rec.ok:
@@ -261,7 +265,9 @@ def collect_refreshes(db: Session, client: PbirsClient) -> dict:
             raise_alert(db, key, "refresh_failed", "warning",
                         f"Обновление данных не выполнено: {path}. {rec.last_status}"[:2000], item_path=path, server=sid)
     db.commit()
-    return {"plans": len(plans), "new_runs": new_runs}
+    filled = fill_from_catalog(db, server=sid, dsn=(cfg.sql_dsn or None) if cfg is not None and not cfg.is_default
+                               else None).get("filled", 0)
+    return {"plans": len(plans), "new_runs": new_runs, **({"details_filled": filled} if filled else {})}
 
 
 def collect_subscriptions(db: Session, client: PbirsClient) -> dict:
@@ -370,5 +376,7 @@ def cleanup(db: Session) -> dict:
                        (LogEvent, LogEvent.ts)):
         n += db.execute(delete(model).where(col < cutoff)).rowcount or 0
     n += db.execute(delete(Alert).where(Alert.resolved.is_(True), Alert.last_at < cutoff)).rowcount or 0
+    info_cutoff = utcnow() - timedelta(days=min(get_settings().log_info_retention_days, get_settings().retention_days))
+    n += db.execute(delete(LogEvent).where(LogEvent.level == "INFO", LogEvent.ts < info_cutoff)).rowcount or 0
     db.commit()
     return {"deleted": n}

@@ -39,6 +39,7 @@ GRANT SELECT ON dbo.PolicyUserRole  TO [pbirs_hub_ro];  -- who has access to wha
 GRANT SELECT ON dbo.Users           TO [pbirs_hub_ro];
 GRANT SELECT ON dbo.Roles           TO [pbirs_hub_ro];
 GRANT SELECT ON dbo.ConfigurationInfo TO [pbirs_hub_ro]; -- optional: lets the hub check execution log settings
+GRANT SELECT ON dbo.SubscriptionHistory TO [pbirs_hub_ro]; -- optional: full text of data refresh errors when the REST API omits it
 GO
 
 /* Alternative (broader, if your DBA prefers a role): ALTER ROLE db_datareader ADD MEMBER [pbirs_hub_ro]; */

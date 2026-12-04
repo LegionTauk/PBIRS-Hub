@@ -13,7 +13,7 @@ from ..db import get_db
 from ..models import (Alert, CatalogItem, CollectorState, Execution, HostMetric, LogEvent, Probe, RefreshPlan,
                       RefreshRun, ServiceState, Subscription, SyncRun, utcnow)
 from ..monitoring.analysis import analyze, classify
-from ..monitoring import logs, recommend
+from ..monitoring import logs, recommend, refresh_details
 from ..pbirs import servers as srv
 from ..pbirs.visibility import Visible, filter_column, in_scope, restrict, visible_paths
 
@@ -293,10 +293,7 @@ def report_detail(path: str, days: int = Query(30, ge=1, le=366), date_from: dat
 def diagnosis(db: Session, p: Principal, path: str, rows: list[dict], since, until,
               server: str = srv.DEFAULT) -> dict:
     """Анализ журналов PBIRS по отчёту и сообщений неудачных обновлений данных."""
-    msgs = db.scalars(select(RefreshRun.message).where(RefreshRun.server == server, RefreshRun.item_path == path,
-                                                       RefreshRun.ok.is_(False),
-                                                       RefreshRun.start_time >= since, RefreshRun.start_time < until)
-                      .order_by(RefreshRun.start_time.desc()).limit(200)).all()
+    msgs = failed_refresh_texts(db, path, since, until, server=server)
     times = [datetime.fromisoformat(r["start"]) for r in rows if r["status"] != OK_STATUS and r["start"]]
     # записи, где отчёт назван явно, видят все, у кого есть доступ к отчёту; ошибки сервера рядом по времени
     # без упоминания отчёта — только администраторы и аудиторы (там могут быть чужие отчёты)
@@ -304,6 +301,20 @@ def diagnosis(db: Session, p: Principal, path: str, rows: list[dict], since, unt
     res = logs.analyze(events, path, logs.agent_status(db, server), list(msgs))
     res["recent"] = [logs.event_dict(e, path) for e in events[:20]]
     return res
+
+
+def failed_refresh_texts(db: Session, path: str, since, until, limit: int = 200,
+                         server: str = srv.DEFAULT) -> list[str]:
+    """Тексты упавших обновлений отчёта за период: сообщение и полный текст ошибки (первая ошибка — первой,
+    чтобы разбор причин опирался на первопричину, а не на «команда отменена»)."""
+    out = []
+    for r in db.scalars(select(RefreshRun).where(RefreshRun.server == server, RefreshRun.item_path == path,
+                                                 RefreshRun.ok.is_(False),
+                                                 RefreshRun.start_time >= since, RefreshRun.start_time < until)
+                        .order_by(RefreshRun.start_time.desc()).limit(limit)):
+        root = refresh_details.root_error(r.details)
+        out.append("\n".join(x for x in (root, r.message, r.details) if x))
+    return out
 
 
 def _exec(e: Execution) -> dict:
@@ -314,10 +325,10 @@ def _exec(e: Execution) -> dict:
 
 
 def _run(r: RefreshRun) -> dict:
-    from ..monitoring.diagnose import diagnose_text
-
-    return {"server": r.server, "path": r.item_path, "start": _dt(r.start_time), "end": _dt(r.end_time), "status": r.status, "ok": r.ok,
-            "message": r.message, "owner": r.owner, "cause": None if r.ok else diagnose_text(r.message)}
+    return {"id": r.id, "server": r.server, "path": r.item_path, "start": _dt(r.start_time), "end": _dt(r.end_time),
+            "status": r.status, "ok": r.ok, "message": r.message, "details": r.details,
+            "session_id": refresh_details.session_id(r.details), "error": refresh_details.root_error(r.details),
+            "owner": r.owner, "cause": None if r.ok else refresh_details.diagnose_run(r.message, r.details)}
 
 
 def _sub(s: Subscription) -> dict:
@@ -371,6 +382,20 @@ def refreshes(failed_only: bool = False, server: str = SERVER_Q, p: Principal = 
     return {"plans": plans, "runs": runs}
 
 
+@router.get("/refreshes/log")
+def refresh_log(id: str, server: str = srv.DEFAULT, p: Principal = Depends(require_access),
+                db: Session = Depends(get_db)):
+    """Запуск обновления: полный текст ошибки и строки журналов PBIRS за время запуска."""
+    r = db.get(RefreshRun, (server or srv.DEFAULT, id))
+    if r is None:
+        raise HTTPException(404, "not found")
+    _check_path(db, p, r.item_path, r.server)
+    events = refresh_details.run_logs(db, r, include_unlinked=p.sees_everything)
+    return {"run": _run(r), "lines": refresh_details.error_lines(r.details),
+            "items": [logs.event_dict(e, r.item_path) for e in events],
+            "agent": logs.agent_status(db, r.server), "unlinked_included": p.sees_everything}
+
+
 @router.get("/subscriptions")
 def subscriptions(server: str = SERVER_Q, p: Principal = Depends(require_access), db: Session = Depends(get_db)):
     q = filter_column(select(Subscription), Subscription.item_path, _vis(db, p, server))
@@ -399,7 +424,7 @@ def server(hours: int = Query(6, ge=1, le=24 * 14), server: str = SERVER_Q, _: P
     names = srv.names(db)
     mq = select(HostMetric).where(HostMetric.ts >= since)
     pq = select(Probe).where(Probe.ts >= since)
-    lq = select(LogEvent).where(LogEvent.ts >= since)
+    lq = select(LogEvent).where(LogEvent.ts >= since, LogEvent.level != "INFO")
     if server:
         mq, pq, lq = (mq.where(HostMetric.server == server), pq.where(Probe.server == server),
                       lq.where(LogEvent.server == server))
