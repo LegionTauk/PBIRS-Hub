@@ -2,7 +2,7 @@
      Interactive: a wizard asks for the hub address and the agent token.
      Silent:      msiexec /i pbirs-hub-agent-<version>.msi /qn HUBURL=https://hub TOKEN=huba_...
      Upgrade:     run a newer MSI; the address and token are kept, TOKEN is optional.
-     Uninstall:   Settings → Apps, or msiexec /x pbirs-hub-agent-<version>.msi /qn -->
+     Uninstall:   Settings > Apps, or msiexec /x pbirs-hub-agent-<version>.msi /qn -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -30,7 +30,7 @@
     <Launch Condition="Installed OR HUBURL OR UILevel = 5"
             Message="Set the hub address: msiexec /i pbirs-hub-agent.msi HUBURL=https://hub TOKEN=huba_..." />
     <Launch Condition="Installed OR TOKEN OR AGENTCONFIGURED OR UILevel = 5"
-            Message="Set the agent token (Administration → Agents in the hub): msiexec /i pbirs-hub-agent.msi HUBURL=https://hub TOKEN=huba_..." />
+            Message="Set the agent token (Administration > Agents in the hub): msiexec /i pbirs-hub-agent.msi HUBURL=https://hub TOKEN=huba_..." />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="PBIRS Hub Agent" />
@@ -85,7 +85,7 @@
               Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 
-    <!-- Wizard: Welcome → License → Folder → Hub connection → Install -->
+    <!-- Wizard: Welcome -> License -> Folder -> Hub connection -> Install -->
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
     <UI>
@@ -96,7 +96,7 @@
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
         <Control Id="UrlLabel" Type="Text" X="20" Y="60" Width="330" Height="12" NoPrefix="yes" Text="Hub address, for example https://pbirs-hub.corp.local:" />
         <Control Id="UrlEdit" Type="Edit" X="20" Y="74" Width="330" Height="18" Property="HUBURL" Text="{512}" />
-        <Control Id="TokenLabel" Type="Text" X="20" Y="104" Width="330" Height="12" NoPrefix="yes" Text="Agent token (hub: Administration → Agents → Issue token):" />
+        <Control Id="TokenLabel" Type="Text" X="20" Y="104" Width="330" Height="12" NoPrefix="yes" Text="Agent token (hub: Administration > Agents > Issue token):" />
         <Control Id="TokenEdit" Type="Edit" X="20" Y="118" Width="330" Height="18" Property="TOKEN" Password="yes" Text="{256}" />
         <Control Id="KeepNote" Type="Text" X="20" Y="142" Width="330" Height="24" NoPrefix="yes" Hidden="yes" Text="A token is already saved on this computer. Leave the field empty to keep it." ShowCondition="AGENTCONFIGURED" />
         <Control Id="Hint" Type="Text" X="20" Y="172" Width="330" Height="36" NoPrefix="yes" Text="The agent only makes outbound HTTPS requests to the hub. The token is stored in %ProgramData%\PbirsHubAgent, readable by Administrators and SYSTEM only." />
