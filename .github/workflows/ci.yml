@@ -85,12 +85,12 @@ jobs:
         shell: pwsh
         run: |
           dotnet publish agent-windows/PbirsHub.Agent.csproj -c Release -o agent-windows/publish
-          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=1.0.0 -o msi
-          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=99.0.0 -o msi --no-incremental
-          Get-ChildItem msi
+          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=1.0.0 -o msi/v1
+          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=99.0.0 -o msi/v99 --no-incremental
+          Get-ChildItem msi -Recurse -Filter *.msi
       - name: Install, upgrade and uninstall
         shell: pwsh
-        run: ./agent-windows/installer/test-msi.ps1 -Msi msi/pbirs-hub-agent-1.0.0.msi -UpgradeMsi msi/pbirs-hub-agent-99.0.0.msi
+        run: ./agent-windows/installer/test-msi.ps1 -Msi msi/v1/pbirs-hub-agent-1.0.0.msi -UpgradeMsi msi/v99/pbirs-hub-agent-99.0.0.msi
       - name: MSI logs
         if: failure()
         uses: actions/upload-artifact@v4
