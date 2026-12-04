@@ -86,7 +86,7 @@ jobs:
         run: |
           dotnet publish agent-windows/PbirsHub.Agent.csproj -c Release -o agent-windows/publish
           dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=1.0.0 -o msi
-          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=99.0.0 -o msi
+          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=99.0.0 -o msi --no-incremental
           Get-ChildItem msi
       - name: Install, upgrade and uninstall
         shell: pwsh
