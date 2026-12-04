@@ -8,6 +8,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ..models import CatalogItem, Execution, RefreshPlan, RefreshRun, Subscription
+from .refresh_details import diagnose_run, root_error, session_id
 from ..pbirs.visibility import filter_column
 from .analysis import OK_STATUS, classify, percentile
 from .diagnose import diagnose_text, short
@@ -119,13 +120,20 @@ def build(db: Session, vis: set[str] | None, since: datetime, until: datetime) -
 
     # Обновления данных и подписки
     for pl in db.scalars(filter_column(select(RefreshPlan).where(RefreshPlan.ok.is_(False)), RefreshPlan.item_path, vis)):
-        msg = db.scalar(select(RefreshRun.message).where(RefreshRun.plan_id == pl.id, RefreshRun.ok.is_(False))
-                        .order_by(RefreshRun.start_time.desc()).limit(1)) or pl.last_status
-        d = diagnose_text(msg)
-        add("high", "refresh", pl.item_path, "Не обновляются данные",
-            (d["cause"] + " " if d else "") + f"Последний статус: {short(msg, 300)}",
-            d["advice"] if d else "Откройте план обновления в PBIRS и посмотрите полный текст ошибки.",
-            last_run=pl.last_run.isoformat() if pl.last_run else None)
+        run = db.scalar(select(RefreshRun).where(RefreshRun.plan_id == pl.id, RefreshRun.ok.is_(False))
+                        .order_by(RefreshRun.start_time.desc()).limit(1))
+        msg = (run.message if run else "") or pl.last_status
+        details = run.details if run else ""
+        root = root_error(details)
+        d = diagnose_run(msg, details)
+        detail = (d["cause"] + " " if d else "") + f"Последний статус: {short(msg, 300)}"
+        if root:
+            detail = " ".join([detail, f"Первая ошибка: {short(root, 500)}"])
+        add("high", "refresh", pl.item_path, "Не обновляются данные", detail,
+            d["advice"] if d else ("Разберите первую ошибку из полного текста: остальные строки обычно её последствия."
+                                   if root else "Откройте план обновления в PBIRS и посмотрите полный текст ошибки."),
+            last_run=pl.last_run.isoformat() if pl.last_run else None, details=details[:4000],
+            session_id=session_id(details))
     for s in db.scalars(filter_column(select(Subscription).where(Subscription.ok.is_(False),
                                                                  Subscription.active.is_(True)),
                                       Subscription.item_path, vis)):

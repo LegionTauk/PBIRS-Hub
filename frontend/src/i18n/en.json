@@ -581,5 +581,11 @@
  "Отчётов": "Reports",
  "Действия:": "Actions:",
  "Не открывались за период (": "Not opened in the period (",
- "Демо-режим: тестовые данные, PBIRS не подключён. Вход: {0} / {1}": "Demo mode: sample data, no PBIRS connected. Sign in: {0} / {1}"
+ "Демо-режим: тестовые данные, PBIRS не подключён. Вход: {0} / {1}": "Demo mode: sample data, no PBIRS connected. Sign in: {0} / {1}",
+ "Первая ошибка:": "First error:",
+ "Полный текст ошибки": "Full error text",
+ "PBIRS не передал полный текст ошибки. Он подтянется из базы ReportServer, если у учётки хаба есть SELECT на dbo.SubscriptionHistory.": "PBIRS did not return the full error text. The hub will read it from the ReportServer database if its account has SELECT on dbo.SubscriptionHistory.",
+ "Журнал обновления": "Refresh log",
+ "В журналах PBIRS за время этого обновления записей нет.": "The PBIRS logs have no entries for the time of this refresh.",
+ "Журналы PBIRS в хаб не поступают: установите агент хаба на сервер PBIRS («Администрирование → Агенты»).": "PBIRS logs are not reaching the hub: install the hub agent on the PBIRS server (Administration → Agents)."
 }

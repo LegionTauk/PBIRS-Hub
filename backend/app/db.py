@@ -46,6 +46,7 @@ _ADDED_COLUMNS = {
     "audit_log": {"prev_hash": "VARCHAR(64) DEFAULT ''", "hash": "VARCHAR(64) DEFAULT ''"},
     "log_events": {"item_path": "VARCHAR(850) DEFAULT ''", "cause": "VARCHAR(32) DEFAULT ''",
                    "digest": "VARCHAR(40) DEFAULT ''"},
+    "refresh_runs": {"details": "TEXT DEFAULT ''"},
 }
 _ADDED_INDEXES = {
     "ix_log_events_item_path": ("log_events", "item_path"),

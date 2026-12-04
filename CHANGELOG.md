@@ -2,6 +2,18 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+* Data refresh: the hub now keeps the full error text that PBIRS shows under "Show error details" (SessionID and
+  the engine errors `[0] … [N]`). It reads the `Details` field of the refresh plan history (REST API) and, if that
+  is empty, `dbo.SubscriptionHistory` in the ReportServer database (optional `GRANT SELECT`, added to the SQL
+  script). Runs collected before the upgrade are filled in on the next collection.
+* Each failed refresh shows the first error, the full text and a refresh log: PBIRS log lines with its SessionID
+  or written during the run (RSPowerBI, msmdsrv and others; lines that don't name the report are shown to
+  admins and auditors only).
+* Recommendations, the log analysis and the AI conclusion use the first error from the full text, not the generic
+  "Several errors occured during data refresh". New rule: the data source closed the connection.
+
 ## 0.8.0 (2026-12-02)
 
 First public release.

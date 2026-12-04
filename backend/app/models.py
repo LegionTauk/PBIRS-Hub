@@ -234,6 +234,8 @@ class RefreshRun(Base):
     status: Mapped[str] = mapped_column(String(128), default="")
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     message: Mapped[str] = mapped_column(Text, default="")
+    # полный текст ошибки («Показать сведения об ошибке» в портале): SessionID и ошибки движка по строкам
+    details: Mapped[str] = mapped_column(Text, default="")
 
 
 class RefreshPlan(Base):
