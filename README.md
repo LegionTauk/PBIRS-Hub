@@ -107,7 +107,7 @@ Put the hub behind a TLS reverse proxy (an example is in `deploy/Caddyfile`). Fo
 | SQL Server | A read-only login on the `ReportServer` database. See [docs/SQL_SERVER.en.md](docs/SQL_SERVER.en.md); the hub also generates the script |
 | Active Directory | A read-only service account; groups for hub admins and auditors |
 | Keycloak (optional) | A confidential client with PKCE and an *Audience* mapper. See [docs/AUTH.md](docs/AUTH.md) |
-| PBIRS server (optional) | The Windows agent: `agent-windows/install.ps1 -HubUrl https://<hub> -Token <token>` |
+| PBIRS server (optional) | The Windows agent: `msiexec /i pbirs-hub-agent-<version>.msi /qn HUBURL=https://<hub> TOKEN=<token>` |
 | LLM (optional) | An OpenAI-compatible endpoint, and/or an Anthropic or OpenAI key for the fallback |
 
 ## Documentation

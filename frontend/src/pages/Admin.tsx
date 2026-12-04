@@ -126,7 +126,14 @@ function Agents() {
           <button className="button" disabled={!host} onClick={create}>{tr("Выпустить токен")}</button>
         </div>
       )}
-      {token && <div className="banner warn">{tr("Токен показывается один раз:")}{" "}<code className="mono">{token}</code></div>}
+      {token && (
+        <div className="banner warn">
+          {tr("Токен показывается один раз:")}{" "}<code className="mono">{token}</code>
+          <div>{tr("Установка агента на сервере PBIRS (от администратора):")}</div>
+          <code className="mono">msiexec /i pbirs-hub-agent.msi /qn HUBURL={window.location.origin} TOKEN={token}</code>
+          <div className="muted">{tr("Или запустите MSI и введите адрес и токен в мастере. MSI есть в каждом релизе на GitHub.")}</div>
+        </div>
+      )}
       <table className="small">
         <thead><tr><th>{tr("Сервер")}</th><th>{tr("Токен")}</th><th>{tr("Последние данные")}</th><th>{tr("Истекает")}</th><th></th></tr></thead>
         <tbody>

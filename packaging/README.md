@@ -146,9 +146,11 @@ log entries. In the Reports list the Problems column shows the main finding for 
 
 ## Agent on the PBIRS server (logs, metrics)
 
-The `pbirs-hub-agent-<version>.zip` archive is attached to each GitHub release. Unpack it on the PBIRS server and
-run, as an administrator, `.\install.ps1 -HubUrl https://<hub> -Token <token>` (get the token in Administration →
-Agents). The agent only sends data to the hub (outbound HTTPS); no inbound ports are needed.
+Each GitHub release has `pbirs-hub-agent-<version>.msi`. On the PBIRS server run it and enter the hub address and
+the token (Administration → Agents), or install silently as an administrator:
+`msiexec /i pbirs-hub-agent-<version>.msi /qn HUBURL=https://<hub> TOKEN=<token>`. Uninstall it in Settings → Apps.
+The agent only sends data to the hub (outbound HTTPS); no inbound ports are needed. See
+[agent-windows/README.md](../agent-windows/README.md).
 
 ## Reports page
 

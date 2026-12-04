@@ -73,6 +73,31 @@ jobs:
       - run: dotnet build agent-windows/PbirsHub.Agent.csproj -c Release -p:EnableWindowsTargeting=true
       - run: dotnet build pbix-toolkit/src/PbixToolkit.csproj -c Release -p:EnableWindowsTargeting=true
 
+  agent-msi:
+    name: Windows agent installer
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the agent and two MSI versions
+        shell: pwsh
+        run: |
+          dotnet publish agent-windows/PbirsHub.Agent.csproj -c Release -o agent-windows/publish
+          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=1.0.0 -o msi
+          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=99.0.0 -o msi
+          Get-ChildItem msi
+      - name: Install, upgrade and uninstall
+        shell: pwsh
+        run: ./agent-windows/installer/test-msi.ps1 -Msi msi/pbirs-hub-agent-1.0.0.msi -UpgradeMsi msi/pbirs-hub-agent-99.0.0.msi
+      - name: MSI logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msi-logs
+          path: "*.log"
+
   docker:
     name: Docker images build
     runs-on: ubuntu-24.04

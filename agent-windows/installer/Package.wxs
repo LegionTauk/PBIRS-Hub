@@ -1,0 +1,123 @@
+<!-- PBIRS Hub Agent installer (WiX v5).
+     Interactive: a wizard asks for the hub address and the agent token.
+     Silent:      msiexec /i pbirs-hub-agent-<version>.msi /qn HUBURL=https://hub TOKEN=huba_...
+     Upgrade:     run a newer MSI; the address and token are kept, TOKEN is optional.
+     Uninstall:   Settings → Apps, or msiexec /x pbirs-hub-agent-<version>.msi /qn -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="PBIRS Hub Agent" Manufacturer="PBIRS Hub" Version="$(var.Version)"
+           UpgradeCode="65fb123e-9a29-4268-8d24-0573bf4688fc" Scope="perMachine" Language="1033">
+    <SummaryInformation Description="PBIRS Hub Agent $(var.Version)" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/LegionTauk/PBIRS-Hub" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/LegionTauk/PBIRS-Hub/blob/main/agent-windows/README.md" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- The hub address is remembered in the registry and offered again on upgrade -->
+    <Property Id="HUBURL" Secure="yes">
+      <RegistrySearch Id="HubUrlSearch" Root="HKLM" Key="SOFTWARE\PBIRS Hub\Agent" Name="HubUrl" Type="raw" />
+    </Property>
+    <Property Id="TOKEN" Secure="yes" Hidden="yes" />
+    <!-- Set when a token is already saved on this computer (upgrade or repair), so TOKEN may be left empty.
+         Read from the registry: the config file itself is readable only by Administrators and SYSTEM. -->
+    <Property Id="AGENTCONFIGURED" Secure="yes">
+      <RegistrySearch Id="ConfiguredSearch" Root="HKLM" Key="SOFTWARE\PBIRS Hub\Agent" Name="Configured" Type="raw" />
+    </Property>
+
+    <Launch Condition="Privileged" Message="Run the installer as an administrator." />
+    <Launch Condition="Installed OR HUBURL OR UILevel = 5"
+            Message="Set the hub address: msiexec /i pbirs-hub-agent.msi HUBURL=https://hub TOKEN=huba_..." />
+    <Launch Condition="Installed OR TOKEN OR AGENTCONFIGURED OR UILevel = 5"
+            Message="Set the agent token (Administration → Agents in the hub): msiexec /i pbirs-hub-agent.msi HUBURL=https://hub TOKEN=huba_..." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="PBIRS Hub Agent" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
+      <Component Id="AgentExe" Bitness="always64">
+        <File Id="AgentExeFile" Source="$(var.PublishDir)\PbirsHub.Agent.exe" KeyPath="yes" />
+        <ServiceInstall Id="AgentService" Name="PbirsHubAgent" DisplayName="PBIRS Hub Agent"
+                        Description="Sends metrics, service state and PBIRS logs to PBIRS Hub"
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Vital="yes">
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart" RestartServiceDelayInSeconds="60"
+                              ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="AgentServiceStop" Name="PbirsHubAgent" Stop="both" Remove="uninstall" Wait="yes" />
+        <ServiceControl Id="AgentServiceStart" Name="PbirsHubAgent" Start="install" Wait="no" />
+      </Component>
+      <Component Id="AgentSettings" Bitness="always64">
+        <File Id="AgentSettingsFile" Source="$(var.PublishDir)\appsettings.json" KeyPath="yes" />
+      </Component>
+      <Component Id="AgentReadme" Bitness="always64">
+        <File Id="AgentReadmeFile" Source="$(var.ReadmeFile)" Name="README.md" KeyPath="yes" />
+      </Component>
+      <Component Id="HubUrlRegistry" Bitness="always64">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\PBIRS Hub\Agent" Name="HubUrl" Type="string" Value="[HUBURL]"
+                       KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\PBIRS Hub\Agent" Name="Configured" Type="string" Value="1" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="PBIRS Hub Agent" Level="1">
+      <ComponentGroupRef Id="AgentFiles" />
+    </Feature>
+
+    <!-- Machine config with the address and token: written by the agent itself, so it stays across upgrades
+         and only SYSTEM and Administrators can read it. The command line is hidden from the MSI log. -->
+    <Property Id="ConfigureAgent" Hidden="yes" />
+    <SetProperty Id="ConfigureAgent" Sequence="execute" Before="ConfigureAgent"
+                 Value="&quot;[#AgentExeFile]&quot; configure --hub-url &quot;[HUBURL]&quot; --token &quot;[TOKEN]&quot;"
+                 Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    <CustomAction Id="ConfigureAgent" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred"
+                  Impersonate="no" Return="check" HideTarget="yes" />
+    <SetProperty Id="CleanupAgent" Sequence="execute" Before="CleanupAgent"
+                 Value="&quot;[#AgentExeFile]&quot; cleanup"
+                 Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    <CustomAction Id="CleanupAgent" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred"
+                  Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="ConfigureAgent" Before="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="CleanupAgent" Before="RemoveFiles"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <!-- Wizard: Welcome → License → Folder → Hub connection → Install -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Dialog Id="HubDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Connection to the hub" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="Where the agent sends data, and its token." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="UrlLabel" Type="Text" X="20" Y="60" Width="330" Height="12" NoPrefix="yes" Text="Hub address, for example https://pbirs-hub.corp.local:" />
+        <Control Id="UrlEdit" Type="Edit" X="20" Y="74" Width="330" Height="18" Property="HUBURL" Text="{512}" />
+        <Control Id="TokenLabel" Type="Text" X="20" Y="104" Width="330" Height="12" NoPrefix="yes" Text="Agent token (hub: Administration → Agents → Issue token):" />
+        <Control Id="TokenEdit" Type="Edit" X="20" Y="118" Width="330" Height="18" Property="TOKEN" Password="yes" Text="{256}" />
+        <Control Id="KeepNote" Type="Text" X="20" Y="142" Width="330" Height="24" NoPrefix="yes" Hidden="yes" Text="A token is already saved on this computer. Leave the field empty to keep it." ShowCondition="AGENTCONFIGURED" />
+        <Control Id="Hint" Type="Text" X="20" Y="172" Width="330" Height="36" NoPrefix="yes" Text="The agent only makes outbound HTTPS requests to the hub. The token is stored in %ProgramData%\PbirsHubAgent, readable by Administrators and SYSTEM only." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)"
+                 DisableCondition="NOT HUBURL OR (NOT TOKEN AND NOT AGENTCONFIGURED)"
+                 EnableCondition="HUBURL AND (TOKEN OR AGENTCONFIGURED)">
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="HubDlg" Order="5"
+               Condition="WIXUI_INSTALLDIR_VALID=&quot;1&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="HubDlg" Order="5"
+               Condition="NOT Installed" />
+    </UI>
+  </Package>
+</Wix>
