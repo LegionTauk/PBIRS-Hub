@@ -4,6 +4,15 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 ## 0.9.0 (unreleased)
 
+* **Agent installer (agent 0.5.0).** The Windows agent ships as an MSI: a wizard that asks for the hub address and
+  the token, or a silent install with `msiexec /i … /qn HUBURL=… TOKEN=…`. Upgrades keep the address and the token;
+  uninstall (Settings → Apps, `msiexec /x` or `uninstall.ps1`) removes the service, the files and the saved token.
+  The address and the token live in `%ProgramData%\PbirsHubAgent\agent.json` (administrators and SYSTEM only), never
+  in the installer log. `install.ps1` now wraps the MSI and moves agents installed by the old script. CI installs,
+  upgrades and uninstalls the MSI on a clean Windows runner.
+* Dependencies: GitHub Actions (checkout 7, setup-buildx 4, login 4, metadata 6) and the agent's .NET packages
+  11.0.0.
+
 * **Several PBIRS servers in one hub.** Add servers on the new Servers page (address, Kerberos or NTLM,
   ReportServer connection string, with "Test" on unsaved values). Each server gets a health card: views, error
   rate, failed refreshes and subscriptions, alerts, probes, availability, agent and collector status.

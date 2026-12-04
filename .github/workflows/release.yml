@@ -44,9 +44,30 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
+  agent-msi:
+    name: Agent MSI
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        shell: pwsh
+        run: |
+          [xml]$proj = Get-Content agent-windows/PbirsHub.Agent.csproj
+          $version = $proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          dotnet publish agent-windows/PbirsHub.Agent.csproj -c Release -o agent-windows/publish
+          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=$version -o msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-msi
+          path: msi/*.msi
+
   assets:
     name: Agent zip and deployment package
     runs-on: ubuntu-24.04
+    needs: agent-msi
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v4
@@ -59,22 +80,26 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Version from tag
         run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-msi
+          path: msi
       - name: Windows agent
         run: |
           AGENT_VERSION=$(grep -oP '(?<=<Version>)[^<]+' agent-windows/PbirsHub.Agent.csproj)
-          dotnet publish agent-windows/PbirsHub.Agent.csproj -c Release -p:EnableWindowsTargeting=true \
-            -o out/pbirs-hub-agent/publish
-          cp agent-windows/install.ps1 agent-windows/README.md out/pbirs-hub-agent/
-          rm -f out/pbirs-hub-agent/publish/*.pdb
+          mkdir -p out/pbirs-hub-agent
+          cp msi/pbirs-hub-agent-$AGENT_VERSION.msi .
+          cp msi/pbirs-hub-agent-$AGENT_VERSION.msi agent-windows/install.ps1 agent-windows/uninstall.ps1 \
+            agent-windows/README.md agent-windows/README.ru.md out/pbirs-hub-agent/
           (cd out && zip -qr "../pbirs-hub-agent-$AGENT_VERSION.zip" pbirs-hub-agent)
       - name: Deployment package
         run: VERSION=$VERSION bash build-package.sh
       - name: Checksums
-        run: sha256sum pbirs-hub-agent-*.zip dist/pbirs-hub-deploy-*.tar.gz | sed 's#dist/##' > SHA256SUMS
+        run: sha256sum pbirs-hub-agent-*.zip pbirs-hub-agent-*.msi dist/pbirs-hub-deploy-*.tar.gz | sed 's#dist/##' > SHA256SUMS
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           awk -v v="## $VERSION" '$0 ~ "^## " {p = (index($0, v) == 1)} p' CHANGELOG.md | tail -n +2 > notes.md
           gh release create "$GITHUB_REF_NAME" --title "PBIRS Hub $VERSION" --notes-file notes.md \
-            pbirs-hub-agent-*.zip dist/pbirs-hub-deploy-*.tar.gz SHA256SUMS
+            pbirs-hub-agent-*.msi pbirs-hub-agent-*.zip dist/pbirs-hub-deploy-*.tar.gz SHA256SUMS

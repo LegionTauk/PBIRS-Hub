@@ -1,0 +1,16 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!-- Build on Windows after publishing the agent:
+         dotnet publish ..\PbirsHub.Agent.csproj -c Release -o ..\publish
+         dotnet build -c Release -p:Version=0.4.0 -->
+  <PropertyGroup>
+    <Version Condition="'$(Version)' == ''">0.0.1</Version>
+    <AgentPublishDir Condition="'$(AgentPublishDir)' == ''">$(MSBuildThisFileDirectory)..\publish</AgentPublishDir>
+    <OutputName>pbirs-hub-agent-$(Version)</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <DefineConstants>Version=$(Version);PublishDir=$(AgentPublishDir);ReadmeFile=$(MSBuildThisFileDirectory)..\README.md;LicenseRtf=$(MSBuildThisFileDirectory)License.rtf</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

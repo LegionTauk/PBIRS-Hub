@@ -1,31 +1,57 @@
-# Installs the PBIRS Hub agent as a Windows service. Run as an administrator on the PBIRS server.
-#   .\install.ps1 -HubUrl https://pbirs-hub.corp.local -Token huba_xxx
+# Installs or upgrades the PBIRS Hub agent from the MSI next to this script. Run as an administrator.
+#   .\install.ps1 -HubUrl https://pbirs-hub.corp.local -Token huba_xxx   first install
+#   .\install.ps1                                                         upgrade, keeps the address and token
+# The same as: msiexec /i pbirs-hub-agent-<version>.msi /qn HUBURL=... TOKEN=...
+# Agents installed by the old script (C:\Program Files\PbirsHubAgent) are moved to the MSI; their address and
+# token are carried over.
 param(
-    [Parameter(Mandatory)] [string] $HubUrl,
-    [Parameter(Mandatory)] [string] $Token,
-    [string] $InstallDir = "C:\Program Files\PbirsHubAgent"
+    [string] $HubUrl,
+    [string] $Token,
+    [string] $Msi
 )
 $ErrorActionPreference = "Stop"
-New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-Copy-Item -Path "$PSScriptRoot\publish\*" -Destination $InstallDir -Recurse -Force
 
-$cfgPath = Join-Path $InstallDir "appsettings.json"
-$cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
-$cfg.Agent.HubUrl = $HubUrl
-$cfg.Agent.Token = $Token
-$cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -Encoding UTF8
-
-# only administrators and LocalSystem can read the token
-icacls $cfgPath /inheritance:r /grant:r "SYSTEM:(R)" "BUILTIN\Administrators:(F)" | Out-Null
-
-if (Get-Service PbirsHubAgent -ErrorAction SilentlyContinue) {
-    Stop-Service PbirsHubAgent
-    sc.exe delete PbirsHubAgent | Out-Null
-    Start-Sleep 2
+$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw "Run PowerShell as an administrator."
 }
-New-Service -Name PbirsHubAgent -DisplayName "PBIRS Hub Agent" `
-    -BinaryPathName "`"$InstallDir\PbirsHub.Agent.exe`"" -StartupType Automatic `
-    -Description "Sends metrics, service state and PBIRS log errors to PBIRS Hub" | Out-Null
-sc.exe failure PbirsHubAgent reset= 86400 actions= restart/60000/restart/60000/restart/300000 | Out-Null
-Start-Service PbirsHubAgent
+if (-not $Msi) {
+    $Msi = Get-ChildItem -Path $PSScriptRoot -Filter "pbirs-hub-agent-*.msi" |
+        Sort-Object { [version]($_.BaseName -replace '^pbirs-hub-agent-', '') } -Descending |
+        Select-Object -First 1 -ExpandProperty FullName
+    if (-not $Msi) { throw "pbirs-hub-agent-<version>.msi not found next to install.ps1." }
+}
+
+# Legacy install by the old script: take the address and token from its settings and remove it
+$legacyDir = "C:\Program Files\PbirsHubAgent"
+$legacyCfg = Join-Path $legacyDir "appsettings.json"
+if (Test-Path $legacyCfg) {
+    $old = (Get-Content $legacyCfg -Raw | ConvertFrom-Json).Agent
+    if (-not $HubUrl) { $HubUrl = $old.HubUrl }
+    if (-not $Token) { $Token = $old.Token }
+    Write-Host "Moving the agent installed by the old script to the MSI..."
+    if (Get-Service PbirsHubAgent -ErrorAction SilentlyContinue) {
+        Stop-Service PbirsHubAgent -Force
+        sc.exe delete PbirsHubAgent | Out-Null
+        Start-Sleep 2
+    }
+    # kept until the MSI is in, so a failed install can be rolled back by hand
+    $legacyBackup = "$legacyDir.old"
+    if (Test-Path $legacyBackup) { Remove-Item $legacyBackup -Recurse -Force }
+    Rename-Item $legacyDir (Split-Path $legacyBackup -Leaf)
+}
+
+$log = Join-Path $env:TEMP "pbirs-hub-agent-install.log"
+$msiArgs = @("/i", "`"$Msi`"", "/qn", "/norestart", "/l*v", "`"$log`"")
+if ($HubUrl) { $msiArgs += "HUBURL=`"$HubUrl`"" }
+if ($Token) { $msiArgs += "TOKEN=`"$Token`"" }
+$p = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru
+switch ($p.ExitCode) {
+    0 { }
+    3010 { Write-Warning "Installed; Windows asks for a restart." }
+    1603 { throw "Install failed (1603). Details: $log" }
+    1638 { throw "This or a newer version is already installed." }
+    default { throw "msiexec exited with code $($p.ExitCode). Details: $log" }
+}
+if ($legacyBackup) { Remove-Item $legacyBackup -Recurse -Force }
 Get-Service PbirsHubAgent
