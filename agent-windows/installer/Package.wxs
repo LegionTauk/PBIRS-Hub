@@ -14,7 +14,6 @@
 
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/LegionTauk/PBIRS-Hub" />
     <Property Id="ARPHELPLINK" Value="https://github.com/LegionTauk/PBIRS-Hub/blob/main/agent-windows/README.md" />
-    <Property Id="ARPNOMODIFY" Value="1" />
 
     <!-- The hub address is remembered in the registry and offered again on upgrade -->
     <Property Id="HUBURL" Secure="yes">
