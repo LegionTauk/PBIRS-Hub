@@ -2,7 +2,7 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.9.0 (unreleased)
+## 0.9.0 (2026-12-04)
 
 * **Agent installer (agent 0.5.0).** The Windows agent ships as an MSI: a wizard that asks for the hub address and
   the token, or a silent install with `msiexec /i … /qn HUBURL=… TOKEN=…`. Upgrades keep the address and the token;

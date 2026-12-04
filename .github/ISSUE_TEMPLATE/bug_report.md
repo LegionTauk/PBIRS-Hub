@@ -4,7 +4,7 @@ about: Something does not work as expected
 labels: bug
 ---
 
-**Version**: (package name or image tag, e.g. 0.8.0)
+**Version**: (package name or image tag, e.g. 0.9.0)
 **PBIRS version**:
 **Database**: PostgreSQL / SQLite
 

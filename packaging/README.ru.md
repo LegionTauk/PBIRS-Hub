@@ -1,4 +1,4 @@
-# PBIRS Hub 0.8.0 — пакет развёртывания (Docker)
+# PBIRS Hub 0.9.0 — пакет развёртывания (Docker)
 
 [English](README.md) · **Русский**
 
@@ -30,7 +30,7 @@
 ## Установка
 
 ```bash
-tar xzf pbirs-hub-deploy-0.8.0.tar.gz && cd pbirs-hub-deploy
+tar xzf pbirs-hub-deploy-0.9.0.tar.gz && cd pbirs-hub-deploy
 cp /path/corp-ca.crt certs/      # если LDAPS/Keycloak/PBIRS на внутренних сертификатах
 bash install.sh                  # ~3–5 минут; в конце печатает логин и временный пароль admin
 ```
