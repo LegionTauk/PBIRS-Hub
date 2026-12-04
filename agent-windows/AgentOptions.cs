@@ -17,6 +17,26 @@ public sealed class AgentOptions
     /// <summary>Время в журналах PBIRS в UTC (по умолчанию — местное время сервера).</summary>
     public bool LogTimesUtc { get; set; } = false;
     public List<string> LogPatterns { get; set; } = ["Exception", "FATAL"];
+    /// <summary>Send informational lines about data refresh (start, stages, end, SessionID), not only errors.</summary>
+    public bool SendRefreshInfo { get; set; } = true;
+    /// <summary>An informational line is sent if it contains one of these words.</summary>
+    public List<string> InfoPatterns { get; set; } =
+        ["refresh", "SessionId", "Session ID", "DataRefresh", "Mashup", "data source", "datasource", "Processing of",
+         "обновлен"];
+    /// <summary>Also find log folders under the PBIRS folder (ASEngine and others) by LogFileMasks.</summary>
+    public bool AutoDiscoverLogs { get; set; } = true;
+    /// <summary>Read files changed within this many days.</summary>
+    public int LogMaxAgeDays { get; set; } = 3;
+    /// <summary>A new file: how many megabytes from its end to read on the first run.</summary>
+    public int FirstReadMegabytes { get; set; } = 8;
+    /// <summary>Read the Windows event log.</summary>
+    public bool ReadEventLog { get; set; } = true;
+    public List<string> EventLogChannels { get; set; } = ["Application", "System"];
+    /// <summary>Providers whose every entry is sent; others only send errors and warnings that name a PBIRS
+    /// service or process.</summary>
+    public List<string> EventLogProviders { get; set; } =
+        ["Report Server", "PowerBIReportServer", "Reporting Services", "MSOLAP", "MSSQLServerOLAPService", "PBIRS"];
+    public int EventLogFirstHours { get; set; } = 24;
 
     public IEnumerable<string> LogDirectories()
     {

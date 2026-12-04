@@ -24,7 +24,7 @@ _DETAIL_KEYS = ("Details", "ErrorDetails", "DetailedMessage", "Detail", "Extende
 _SESSION = re.compile(r"session\s*id\s*[:=]\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
 _LINE = re.compile(r"^\s*\[(\d+)\]\s*(?:-?\d+\s*:\s*)?(.*)$")
 # журналы, куда PBIRS пишет обновление моделей
-_REFRESH_SOURCES = ("rspowerbi", "msmdsrv", "reportserverservice", "rshostingservice")
+_REFRESH_SOURCES = ("rspowerbi", "msmdsrv", "reportserverservice", "rshostingservice", "eventlog")
 MAX_DETAILS = 20000
 
 

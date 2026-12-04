@@ -36,7 +36,7 @@ export default function RefreshRunDetails({ run }: { run: any }) {
             {log.items.map((l: any) => (
               <details key={l.id} className="log-entry">
                 <summary>
-                  <span className={l.level === "ERROR" ? "bad-text" : "warn-text"}>{l.level}</span>{" "}
+                  <span className={l.level === "ERROR" ? "bad-text" : l.level === "WARN" ? "warn-text" : "muted"}>{l.level}</span>{" "}
                   <span className="muted">{fmtDate(l.ts)} · {l.host} · {l.source}</span>{" "}
                   {l.cause && <b>{l.cause.cause} </b>}
                   <span>{l.summary}</span>

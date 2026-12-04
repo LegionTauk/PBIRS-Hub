@@ -14,6 +14,17 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 * Recommendations, the log analysis and the AI conclusion use the first error from the full text, not the generic
   "Several errors occured during data refresh". New rule: the data source closed the connection.
 
+* Windows agent 0.4.0 collects much more:
+  * `msmdsrv.log` (Analysis Services format, also UTF‑16), which was dropped before;
+  * informational lines about data refresh (start, stages, end, SessionID), not only errors and warnings;
+  * the Windows event log: PBIRS and Analysis Services providers, plus service crashes and .NET errors that name a
+    PBIRS service or process;
+  * log folders under the PBIRS folder (`ASEngine` and others) found automatically;
+  * larger limits: entries up to 30 000 characters, 8 MB of tail on the first run, files changed in the last 3 days.
+* Hub: accepts up to 2 000 log lines per agent batch. Informational log lines are kept for `LOG_INFO_RETENTION_DAYS`
+  (30 by default). The Server page still lists only errors and warnings, and the report's logs tab gets a filter
+  for informational lines.
+
 ## 0.8.0 (2026-12-02)
 
 First public release.
