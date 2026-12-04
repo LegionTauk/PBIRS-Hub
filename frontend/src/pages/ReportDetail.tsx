@@ -300,7 +300,7 @@ function LogsTab({ path, pq, ai }: { path: string; pq: string; ai: ReactNode }) 
       </div>
       <div className="card filters row wrap">
         <select value={level} onChange={(e) => setLevel(e.target.value)}>
-          <option value="">{tr("Ошибки и предупреждения")}</option><option value="ERROR">{tr("Только ошибки")}</option><option value="WARN">{tr("Только предупреждения")}</option>
+          <option value="">{tr("Все записи")}</option><option value="ERROR">{tr("Только ошибки")}</option><option value="WARN">{tr("Только предупреждения")}</option><option value="INFO">{tr("Ход обновлений и прочие сведения")}</option>
         </select>
         <select value={cause} onChange={(e) => setCause(e.target.value)}>
           <option value="">{tr("Любая причина")}</option>
@@ -315,7 +315,7 @@ function LogsTab({ path, pq, ai }: { path: string; pq: string; ai: ReactNode }) 
         {data.items.map((l: any) => (
           <details key={l.id} className="log-entry">
             <summary>
-              <span className={l.level === "ERROR" ? "bad-text" : "warn-text"}>{l.level}</span>{" "}
+              <span className={l.level === "ERROR" ? "bad-text" : l.level === "WARN" ? "warn-text" : "muted"}>{l.level}</span>{" "}
               <span className="muted">{fmtDate(l.ts)} · {l.host} · {l.source}{l.linked ? "" : tr(" · рядом по времени")}</span>{" "}
               {l.cause && <b>{l.cause.cause} </b>}
               <span>{l.summary}</span>

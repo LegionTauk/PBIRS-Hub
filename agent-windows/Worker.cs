@@ -11,7 +11,7 @@ public sealed record Payload(string host, DateTime ts, Dictionary<string, double
     List<ServiceItem> services, List<LogItem> logs, string agent_version);
 
 /// <summary>Цикл: собрать → отправить в хаб. Пока хаб недоступен, копит до 20 пакетов.</summary>
-public sealed class Worker(IOptions<AgentOptions> opt, MetricsCollector metrics, LogTailer logs,
+public sealed class Worker(IOptions<AgentOptions> opt, MetricsCollector metrics, LogTailer logs, EventLogTailer events,
     IHttpClientFactory http, ILogger<Worker> log) : BackgroundService
 {
     private readonly Queue<Payload> _backlog = new();
@@ -36,8 +36,10 @@ public sealed class Worker(IOptions<AgentOptions> opt, MetricsCollector metrics,
         {
             try
             {
+                var collected = logs.Collect();
+                collected.AddRange(events.Collect());
                 var p = new Payload(Environment.MachineName, DateTime.UtcNow, metrics.Metrics(), metrics.Services(),
-                    logs.Collect(), Version);
+                    collected, Version);
                 _backlog.Enqueue(p);
                 while (_backlog.Count > MaxBacklog) _backlog.Dequeue();
                 while (_backlog.Count > 0)
@@ -53,6 +55,7 @@ public sealed class Worker(IOptions<AgentOptions> opt, MetricsCollector metrics,
                     _backlog.Dequeue();
                 }
                 logs.SaveState();
+                events.SaveState();
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
             catch (Exception e)

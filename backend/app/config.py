@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     login_max_failures: int = 5
     login_lock_seconds: int = 900
     retention_days: int = 180
+    # информационные строки журналов PBIRS (ход обновлений) нужны для разбора недавних сбоев — храним меньше
+    log_info_retention_days: int = 30
 
     # --- Keycloak (OIDC) ---
     oidc_enabled: bool = False  # включается в админке после настройки

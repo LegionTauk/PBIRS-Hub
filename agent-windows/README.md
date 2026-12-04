@@ -9,12 +9,22 @@ A Windows service for the Power BI Report Server machine. Every 30 seconds it se
   `msmdsrv`);
 * the state of the `PowerBIReportServer` service;
 * PBIRS logs from `…\PBIRS\LogFiles`: `ReportServerService_*`, `RSPowerBI_*`, `RSPortal_*`, `RSHostingService_*`,
-  `RSOffice_*`, `RSManagement_*`, `msmdsrv`. Errors (`e`) and warnings (`w`) are sent in full, with the exception
-  stack trace. On the first run the agent picks up the last 2 MB of each log. The hub finds the report path in
-  each entry, determines the cause and shows the analysis on the report page (the PBIRS logs tab).
+  `RSOffice_*`, `RSManagement_*`, `msmdsrv`. Log folders under the PBIRS folder (for example `ASEngine`) are found
+  automatically by the same file prefixes. Errors and warnings are sent in full, with the exception stack trace
+  (up to 30 000 characters). Informational lines about data refresh (start, stages, end, SessionID) are sent too.
+  The Analysis Services log format of `msmdsrv.log` is supported, including UTF‑16 files. On the first run the agent
+  picks up the last 8 MB of each log changed in the last 3 days.
+* the Windows event log (Application, System): every entry of PBIRS and Analysis Services providers, and errors and
+  warnings of other providers (Service Control Manager, .NET Runtime, Application Error…) that name a PBIRS service
+  or process. On the first run, the last 24 hours.
+
+The hub finds the report path in each entry, determines the cause and shows the analysis on the report page (the
+PBIRS logs tab) and the refresh log of each failed data refresh.
 
 Log settings in `appsettings.json`: `LogDirectory`, `ExtraLogDirectories`, `LogFileMasks` (file prefixes),
-`SendWarnings`, `LogTimesUtc` (by default log times are treated as the server's local time).
+`AutoDiscoverLogs`, `LogMaxAgeDays`, `FirstReadMegabytes`, `SendWarnings`, `SendRefreshInfo`, `InfoPatterns`,
+`LogPatterns`, `LogTimesUtc` (by default log times are treated as the server's local time). Event log:
+`ReadEventLog`, `EventLogChannels`, `EventLogProviders`, `EventLogFirstHours`.
 
 Outbound HTTPS to the hub only. No inbound ports are needed.
 

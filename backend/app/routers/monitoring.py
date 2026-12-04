@@ -355,5 +355,6 @@ def server(hours: int = Query(6, ge=1, le=24 * 14), _: Principal = Depends(requi
     probes = [{"target": pr.target, "ts": _dt(pr.ts), "ok": pr.ok, "latency_ms": pr.latency_ms, "error": pr.error}
               for pr in db.scalars(select(Probe).where(Probe.ts >= since).order_by(Probe.ts))]
     logs = [{"host": e.host, "ts": _dt(e.ts), "level": e.level, "source": e.source, "message": e.message}
-            for e in db.scalars(select(LogEvent).where(LogEvent.ts >= since).order_by(LogEvent.ts.desc()).limit(500))]
+            for e in db.scalars(select(LogEvent).where(LogEvent.ts >= since, LogEvent.level != "INFO")
+                                .order_by(LogEvent.ts.desc()).limit(500))]
     return {"status": server_status(db), "metrics": metrics, "probes": probes, "logs": logs}

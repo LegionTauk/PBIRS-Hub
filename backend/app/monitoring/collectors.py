@@ -353,5 +353,7 @@ def cleanup(db: Session) -> dict:
                        (LogEvent, LogEvent.ts)):
         n += db.execute(delete(model).where(col < cutoff)).rowcount or 0
     n += db.execute(delete(Alert).where(Alert.resolved.is_(True), Alert.last_at < cutoff)).rowcount or 0
+    info_cutoff = utcnow() - timedelta(days=min(get_settings().log_info_retention_days, get_settings().retention_days))
+    n += db.execute(delete(LogEvent).where(LogEvent.level == "INFO", LogEvent.ts < info_cutoff)).rowcount or 0
     db.commit()
     return {"deleted": n}

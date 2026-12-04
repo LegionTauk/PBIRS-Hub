@@ -446,3 +446,30 @@ def test_refresh_details_from_catalog_when_rest_has_none(db, seed):
     assert refresh_details.fill_from_catalog(db, fetch=lambda ids, since: rows) == {"filled": 1}
     db.refresh(run)
     assert run.details == DETAILS
+
+
+def test_agent_ingest_info_and_event_log_lines(client, db, seed):
+    from app.auth import tokens
+    from app.models import LogEvent
+    from app.monitoring.collectors import cleanup
+
+    token, _ = tokens.issue(db, "agent", "a", host="PBIRS01")
+    long_stack = "ERROR: Refresh failed\n" + "   at Some.Frame()\n" * 1200  # ~22 000 символов
+    logs_ = [{"ts": now().isoformat(), "level": "INFO", "source": "msmdsrv",
+              "message": f"Processing of partition {i} started"} for i in range(1200)]
+    logs_ += [{"ts": now().isoformat(), "level": "ERROR", "source": "RSPowerBI", "message": long_stack},
+              {"ts": (now() - timedelta(days=40)).isoformat(), "level": "INFO", "source": "RSPowerBI",
+               "message": "Refresh started, old"},
+              {"ts": now().isoformat(), "level": "ERROR", "source": "EventLog:System:Service Control Manager",
+               "message": "[Service Control Manager 7031] The PowerBIReportServer service terminated unexpectedly."}]
+    payload = {"host": "PBIRS01", "ts": now().isoformat(), "logs": logs_}
+    r = client.post("/api/agent/ingest", json=payload, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200 and r.json()["logs"] == len(logs_), r.text
+    assert len(db.query(LogEvent).filter(LogEvent.source == "RSPowerBI", LogEvent.level == "ERROR").one().message) > 20000
+    cleanup(db)
+    assert db.query(LogEvent).filter(LogEvent.message == "Refresh started, old").count() == 0
+    assert db.query(LogEvent).count() == len(logs_) - 1
+    # на странице «Сервер» — только ошибки и предупреждения
+    login_as(client, "g-admin", "admin1")
+    srv = client.get("/api/server").json()["logs"]
+    assert srv and all(x["level"] != "INFO" for x in srv)
