@@ -27,6 +27,8 @@ see everything, including server logs and metrics.
     if no LLM is available.
 * **Server**: CPU, memory, disks, Windows services and probe latency, collected by a small Windows agent that
   only makes outbound HTTPS calls.
+* **Several PBIRS servers in one hub**: a Servers page with a health card per server, a server picker that
+  narrows every page, and per‑server permissions. See [docs/MULTI_SERVER.md](docs/MULTI_SERVER.md).
 * **Alerts** by email and webhook when a refresh fails, a report slows down, the server is under pressure or
   PBIRS stops answering.
 * **Sign‑in**: Keycloak (OIDC), Active Directory password (LDAPS) or local accounts. Roles come from AD groups.
@@ -114,6 +116,7 @@ Put the hub behind a TLS reverse proxy (an example is in `deploy/Caddyfile`). Fo
 | Document | Contents |
 |---|---|
 | [docs/SQL_SERVER.en.md](docs/SQL_SERVER.en.md) | SQL Server setup: read‑only login, grants, network, connection string, common errors |
+| [docs/MULTI_SERVER.md](docs/MULTI_SERVER.md) | Monitoring several PBIRS servers: adding servers, agents, permissions, upgrade notes |
 | [packaging/README.md](packaging/README.md) | Deployment package, maintenance commands, backups, storage cleanup (Russian) |
 | [docs/AUTH.md](docs/AUTH.md) | Sign‑in, roles, what to configure in Keycloak and AD, emergency access (Russian) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture, data sources, permission model, security (Russian) |

@@ -102,9 +102,9 @@ def test_catalog_falls_back_to_rest_when_sql_down(db, monkeypatch):
     assert res["items"] == 2 and res["source"] == "rest"
     st = db.get(CollectorState, "catalog")
     assert st.ok and "REST" in st.error and "1433" in st.error
-    item = db.get(CatalogItem, rid)
+    item = db.get(CatalogItem, ("default", rid))
     assert item.type == "PowerBIReport"
-    assert db.get(CatalogAcl, (rid, "corp\\finance-analysts", "Browser")) is not None  # унаследовано от папки
+    assert db.get(CatalogAcl, ("default", rid, "corp\\finance-analysts", "Browser")) is not None  # унаследовано от папки
 
 
 def _seed_logs_and_refresh(db):

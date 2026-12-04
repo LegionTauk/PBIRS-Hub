@@ -1,4 +1,6 @@
 import { tr } from "../i18n";
+import { ServerTag } from "../ServerTag";
+import { reportLink } from "../servers";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useApi } from "../hooks";
@@ -39,8 +41,8 @@ export default function Usage() {
               <thead><tr><th>{tr("Отчёт")}</th><th className="num">{tr("Просмотры")}</th><th className="num">{tr("Польз.")}</th></tr></thead>
               <tbody>
                 {data.top_reports.map((r: any) => (
-                  <tr key={r.path}>
-                    <td><Link to={`/reports/detail?path=${encodeURIComponent(r.path)}`}>{r.path}</Link></td>
+                  <tr key={r.server + r.path}>
+                    <td><ServerTag id={r.server} /><Link to={reportLink(r.path, r.server)}>{r.path}</Link></td>
                     <td className="num">{r.views}</td><td className="num">{r.users}</td>
                   </tr>
                 ))}
@@ -58,7 +60,7 @@ export default function Usage() {
       {data && data.unused.length > 0 && (
         <div className="card">
           <h3>{tr("Не открывались за период (")}{data.unused.length})</h3>
-          <ul className="cols">{data.unused.map((u: any) => <li key={u.path}>{u.path}</li>)}</ul>
+          <ul className="cols">{data.unused.map((u: any) => <li key={u.server + u.path}><ServerTag id={u.server} />{u.path}</li>)}</ul>
         </div>
       )}
     </>

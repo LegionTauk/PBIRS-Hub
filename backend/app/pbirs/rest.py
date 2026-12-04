@@ -6,8 +6,6 @@ from typing import Any
 
 import httpx
 
-from ..config import get_settings
-
 
 def _tls_context(extra: str):
     from ..tls import context
@@ -15,29 +13,31 @@ def _tls_context(extra: str):
     return context(extra)
 
 
-def _auth():
-    s = get_settings()
-    if s.pbirs_auth == "kerberos":
+def _auth(cfg):
+    if cfg.auth == "kerberos":
         from httpx_gssapi import OPTIONAL, HTTPSPNEGOAuth  # keytab: KRB5_CLIENT_KTNAME
 
         return HTTPSPNEGOAuth(mutual_authentication=OPTIONAL)
-    if s.pbirs_auth == "ntlm":
+    if cfg.auth == "ntlm":
         from httpx_ntlm import HttpNtlmAuth
 
-        return HttpNtlmAuth(s.pbirs_username, s.pbirs_password)
+        return HttpNtlmAuth(cfg.username, cfg.password)
     return None
 
 
 class PbirsClient:
-    def __init__(self, transport: httpx.BaseTransport | None = None):
-        s = get_settings()
-        self.base = s.pbirs_url.rstrip("/")
-        kwargs: dict[str, Any] = {"timeout": 30, "verify": _tls_context(s.pbirs_ca_file),
+    def __init__(self, transport: httpx.BaseTransport | None = None, server=None):
+        from .servers import default_config
+
+        cfg = server or default_config()
+        self.server = cfg
+        self.base = cfg.url.rstrip("/")
+        kwargs: dict[str, Any] = {"timeout": 30, "verify": _tls_context(cfg.ca_file),
                                   "headers": {"Accept": "application/json"}}
         if transport is not None:
             kwargs["transport"] = transport
         else:
-            kwargs["auth"] = _auth()
+            kwargs["auth"] = _auth(cfg)
         self.http = httpx.Client(**kwargs)
 
     def close(self) -> None:

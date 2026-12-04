@@ -10,6 +10,7 @@ PBIRS, вход через Keycloak + AD и набор для работы LLM �
 | `docs/ARCHITECTURE.md` | Архитектура, источники данных, модель прав, безопасность, что нужно от администраторов |
 | `docs/AUTH.md` | Вход, каталог, роли, задания для администраторов Keycloak и AD |
 | `docs/SQL_SERVER.md` | Настройка SQL Server: логин только на чтение, права, сеть, типовые ошибки |
+| `docs/MULTI_SERVER.md` | Несколько серверов PBIRS в одном хабе: добавление, агенты, права, обновление (на английском) |
 | `backend/` | API и сборщики: Python 3.12 (Ubuntu 24.04 LTS), FastAPI, PostgreSQL, Redis |
 | `frontend/` | Веб‑интерфейс: React 19 + TypeScript |
 | `agent-windows/` | Служба для сервера PBIRS (.NET 10): метрики, службы, ошибки журналов |

@@ -45,21 +45,22 @@ def ingest(body: Ingest, request: Request, db: Session = Depends(get_db)):
         raise HTTPException(401, "invalid agent token")
     if rec.host and rec.host.lower() != body.host.lower():
         raise HTTPException(403, "token is bound to another host")
+    sid = rec.server or "default"  # сервер PBIRS, к которому привязан токен агента
     ts = body.ts if body.ts.tzinfo else body.ts.replace(tzinfo=timezone.utc)
     ts = min(ts, utcnow())  # не доверяем часам агента «из будущего»
     for name, value in body.metrics.items():
-        db.add(HostMetric(host=body.host, ts=ts, name=name[:128], value=float(value)))
+        db.add(HostMetric(server=sid, host=body.host, ts=ts, name=name[:128], value=float(value)))
     for s in body.services:
-        db.merge(ServiceState(host=body.host, service=s.name, status=s.status, ts=ts))
+        db.merge(ServiceState(server=sid, host=body.host, service=s.name, status=s.status, ts=ts))
         key = f"service:{body.host}:{s.name}"
         if s.status.lower() in ("running",):
             resolve_alert(db, key)
         else:
-            raise_alert(db, key, "service_down", "critical", f"Служба {s.name} на {body.host}: {s.status}")
+            raise_alert(db, key, "service_down", "critical", f"Служба {s.name} на {body.host}: {s.status}", server=sid)
     events = []
     for e in body.logs:
         lts = e.ts if e.ts.tzinfo else e.ts.replace(tzinfo=timezone.utc)
-        events.append(LogEvent(host=body.host, ts=min(lts, utcnow()), level=e.level.upper()[:16], source=e.source,
+        events.append(LogEvent(server=sid, host=body.host, ts=min(lts, utcnow()), level=e.level.upper()[:16], source=e.source,
                                message=e.message))
     added = logs.enrich(db, events)
     db.commit()

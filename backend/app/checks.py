@@ -140,10 +140,10 @@ def ad(st: Steps, login: str = "", password: str = "") -> None:
 
 
 # ------------------------------------------------------------------ прочие подключения
-def pbirs(st: Steps) -> None:
+def pbirs(st: Steps, server=None) -> None:
     from .pbirs.rest import PbirsClient
 
-    c = PbirsClient()
+    c = PbirsClient(server=server)
     try:
         for target in ("api", "portal"):
             ok, ms, err = c.probe(target)
@@ -155,12 +155,13 @@ def pbirs(st: Steps) -> None:
         c.close()
 
 
-def sql(st: Steps) -> None:
+def sql(st: Steps, server=None) -> None:
     import socket
 
     from .pbirs import catalogdb
 
-    host, port, instance = catalogdb.server_of(get_settings().pbirs_sql_dsn)
+    dsn = server.sql_dsn if server is not None else get_settings().pbirs_sql_dsn
+    host, port, instance = catalogdb.server_of(dsn)
     if not host:
         st.add("Строка подключения", False, "нет SERVER=")
         return
@@ -181,7 +182,7 @@ def sql(st: Steps) -> None:
             st.add("TCP", False, f"{host}:{port or 1433} недоступен ({e}): межсетевой экран или неверный порт")
             return
     try:
-        conn_cm = catalogdb.connect()
+        conn_cm = catalogdb.connect(dsn)
         conn = conn_cm.__enter__()
     except Exception as e:  # noqa: BLE001
         st.add("Подключение к ReportServer", False, catalogdb.explain(e))

@@ -2,6 +2,7 @@ import { tr } from "../i18n";
 import { useState } from "react";
 import { fmtDate } from "../api";
 import { useApi } from "../hooks";
+import { ServerTag } from "../ServerTag";
 
 const LABELS: Record<string, string> = {
   cpu_percent: "CPU, %", memory_available_mb: tr("Свободная память, МБ"), memory_used_percent: tr("Память, %"),
@@ -50,7 +51,7 @@ export default function Server() {
           <thead><tr><th>{tr("Время")}</th><th>{tr("Цель")}</th><th>{tr("Задержка")}</th><th>{tr("Ошибка")}</th></tr></thead>
           <tbody>
             {data.probes.filter((p: any) => !p.ok).slice(-50).reverse().map((p: any, i: number) => (
-              <tr key={i}><td>{fmtDate(p.ts)}</td><td>{p.target}</td><td>{p.latency_ms}{" "}{tr("мс")}</td><td className="bad-text">{p.error}</td></tr>
+              <tr key={i}><td>{fmtDate(p.ts)}</td><td><ServerTag id={p.server} />{p.target}</td><td>{p.latency_ms}{" "}{tr("мс")}</td><td className="bad-text">{p.error}</td></tr>
             ))}
           </tbody>
         </table>
@@ -62,7 +63,7 @@ export default function Server() {
           <thead><tr><th>{tr("Время")}</th><th>{tr("Сервер")}</th><th>{tr("Файл")}</th><th>{tr("Сообщение")}</th></tr></thead>
           <tbody>
             {data.logs.map((l: any, i: number) => (
-              <tr key={i}><td>{fmtDate(l.ts)}</td><td>{l.host}</td><td>{l.source}</td><td className="wrap-text mono">{l.message}</td></tr>
+              <tr key={i}><td>{fmtDate(l.ts)}</td><td><ServerTag id={l.server} />{l.host}</td><td>{l.source}</td><td className="wrap-text mono">{l.message}</td></tr>
             ))}
           </tbody>
         </table>

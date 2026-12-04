@@ -139,6 +139,7 @@ class ApiToken(Base):
     """Личные токены (для pbix-toolkit и LLM-шлюза) и токены агентов."""
 
     __tablename__ = "api_tokens"
+    server: Mapped[str] = mapped_column(String(32), default="default", server_default="default")
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     kind: Mapped[str] = mapped_column(String(16))  # personal | agent
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
@@ -178,6 +179,7 @@ class AuditHead(Base):
 # ---------------------------------------------------------------- каталог PBIRS
 class CatalogItem(Base):
     __tablename__ = "pbirs_items"
+    server: Mapped[str] = mapped_column(String(32), primary_key=True, default="default", server_default="default")
     item_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     path: Mapped[str] = mapped_column(String(850), index=True)
     name: Mapped[str] = mapped_column(String(425))
@@ -190,6 +192,7 @@ class CatalogAcl(Base):
     """Действующие права PBIRS на элемент: кто (CORP\\name) и с какой ролью."""
 
     __tablename__ = "pbirs_acl"
+    server: Mapped[str] = mapped_column(String(32), primary_key=True, default="default", server_default="default")
     item_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     principal: Mapped[str] = mapped_column(String(260), primary_key=True)  # как в PBIRS, нижний регистр
     role: Mapped[str] = mapped_column(String(260), primary_key=True)
@@ -198,11 +201,28 @@ class CatalogAcl(Base):
 Index("ix_pbirs_acl_principal", CatalogAcl.principal)
 
 
+class PbirsServer(Base):
+    """Дополнительные серверы PBIRS. Основной сервер (id «default») задаётся настройками pbirs_* в админке."""
+
+    __tablename__ = "pbirs_servers"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # латиница, цифры, дефис
+    name: Mapped[str] = mapped_column(String(128))
+    url: Mapped[str] = mapped_column(String(512))
+    auth: Mapped[str] = mapped_column(String(16), default="kerberos")  # kerberos | ntlm | none
+    username: Mapped[str] = mapped_column(String(256), default="")
+    secrets: Mapped[str] = mapped_column(Text, default="")  # зашифровано: {"password": …, "sql_dsn": …}
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(256), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 # ---------------------------------------------------------------- мониторинг
 class Execution(Base):
     """Копия строк ExecutionLog3."""
 
     __tablename__ = "executions"
+    server: Mapped[str] = mapped_column(String(32), default="default", server_default="default", index=True)
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     execution_id: Mapped[str] = mapped_column(String(64), index=True)
     item_path: Mapped[str] = mapped_column(String(850), index=True)
@@ -225,6 +245,7 @@ class RefreshRun(Base):
     """История плановых обновлений Power BI-отчётов (CacheRefreshPlans/History)."""
 
     __tablename__ = "refresh_runs"
+    server: Mapped[str] = mapped_column(String(32), primary_key=True, default="default", server_default="default")
     id: Mapped[str] = mapped_column(String(64), primary_key=True)  # plan_id:history_id
     plan_id: Mapped[str] = mapped_column(String(36), index=True)
     item_path: Mapped[str] = mapped_column(String(850), index=True)
@@ -238,6 +259,7 @@ class RefreshRun(Base):
 
 class RefreshPlan(Base):
     __tablename__ = "refresh_plans"
+    server: Mapped[str] = mapped_column(String(32), primary_key=True, default="default", server_default="default")
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     item_path: Mapped[str] = mapped_column(String(850), index=True)
     description: Mapped[str] = mapped_column(String(512), default="")
@@ -250,6 +272,7 @@ class RefreshPlan(Base):
 
 class Subscription(Base):
     __tablename__ = "subscriptions"
+    server: Mapped[str] = mapped_column(String(32), primary_key=True, default="default", server_default="default")
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     item_path: Mapped[str] = mapped_column(String(850), index=True)
     description: Mapped[str] = mapped_column(String(512), default="")
@@ -264,6 +287,7 @@ class Subscription(Base):
 
 class Probe(Base):
     __tablename__ = "probes"
+    server: Mapped[str] = mapped_column(String(32), default="default", server_default="default", index=True)
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     target: Mapped[str] = mapped_column(String(64))
@@ -274,6 +298,7 @@ class Probe(Base):
 
 class HostMetric(Base):
     __tablename__ = "host_metrics"
+    server: Mapped[str] = mapped_column(String(32), default="default", server_default="default")
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     host: Mapped[str] = mapped_column(String(256), index=True)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
@@ -283,6 +308,7 @@ class HostMetric(Base):
 
 class ServiceState(Base):
     __tablename__ = "service_states"
+    server: Mapped[str] = mapped_column(String(32), default="default", server_default="default")
     host: Mapped[str] = mapped_column(String(256), primary_key=True)
     service: Mapped[str] = mapped_column(String(128), primary_key=True)
     status: Mapped[str] = mapped_column(String(32))
@@ -291,6 +317,7 @@ class ServiceState(Base):
 
 class LogEvent(Base):
     __tablename__ = "log_events"
+    server: Mapped[str] = mapped_column(String(32), default="default", server_default="default", index=True)
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     host: Mapped[str] = mapped_column(String(256), index=True)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
@@ -304,6 +331,7 @@ class LogEvent(Base):
 
 class Alert(Base):
     __tablename__ = "alerts"
+    server: Mapped[str] = mapped_column(String(32), default="default", server_default="default")
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     key: Mapped[str] = mapped_column(String(300), index=True)  # для подавления повторов
     kind: Mapped[str] = mapped_column(String(64))

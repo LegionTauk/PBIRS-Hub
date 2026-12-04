@@ -1,4 +1,5 @@
 import { locale, tr } from "./i18n";
+import { withServer } from "./servers";
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -6,7 +7,7 @@ export class ApiError extends Error {
 }
 
 export async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(withServer(path), {
     credentials: "same-origin",
     ...init,
     headers: { "Content-Type": "application/json", ...(init.headers || {}) },

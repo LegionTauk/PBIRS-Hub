@@ -1,6 +1,8 @@
 import { locale, tr } from "../i18n";
+import { ServerTag } from "../ServerTag";
 import { type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { useServers } from "../servers";
 import { fmtDate, fmtMs, post } from "../api";
 import { useApi } from "../hooks";
 import { PeriodPicker, TZ, TYPES, periodQuery } from "./Reports";
@@ -19,7 +21,7 @@ export function ExecTable({ rows, showPath }: { rows: any[]; showPath?: boolean 
         {rows.map((e, i) => (
           <tr key={e.execution_id + e.action + i}>
             <td>{fmtDate(e.start)}</td>
-            {showPath && <td>{e.path}</td>}
+            {showPath && <td><ServerTag id={e.server} />{e.path}</td>}
             <td>{e.user}</td>
             <td>{e.action}</td>
             <td className="num">{fmtMs(e.duration_ms)}</td>
@@ -67,19 +69,19 @@ function Recommendations({ recs, pq }: { recs: any[]; pq: string }) {
           <div><b>{tr("Что сделать:")}</b> {r.action}</div>
         </div>
       ))}
-      <div className="muted small">{tr("Период рекомендаций совпадает с выбранным (")}{pq.startsWith("days=") ? tr("{0} дн.", pq.slice(5)) : tr("свои даты")}).</div>
+      <div className="muted small">{tr("Период рекомендаций совпадает с выбранным (")}{pq.startsWith("days=") ? tr("{0} дн.", pq.split("&")[0].slice(5)) : tr("свои даты")}).</div>
     </>
   );
 }
 
 type Explain = { text: string; model: string | null; source: "internal" | "fallback" | "rules"; masked?: boolean; reasons?: string[] };
 
-function AiButton({ path, days, from, to }: { path: string; days: number; from: string; to: string }) {
+function AiButton({ path, server, days, from, to }: { path: string; server: string; days: number; from: string; to: string }) {
   const [llm, setLlm] = useState<{ busy?: boolean; r?: Explain; error?: string }>({});
   async function explain() {
     setLlm({ busy: true });
     try {
-      const body: any = { path, days: days || 7 };
+      const body: any = { path, server, days: days || 7 };
       if (days === 0 && from) { body.date_from = from; if (to) body.date_to = to; }
       setLlm({ r: await post<Explain>("/api/reports/explain", body) });
     } catch (e: any) { setLlm({ error: String(e.message || e) }); }
@@ -369,20 +371,22 @@ function RefreshTab({ data }: { data: any }) {
 }
 
 export default function ReportDetail() {
+  const servers = useServers();
   const [params, setParams] = useSearchParams();
   const path = params.get("path") || "";
+  const server = params.get("server") || "default";  // отчёт определяется сервером и путём
   const tab = params.get("tab") || "analysis";
   const initFrom = params.get("date_from") || "";
   const [days, setDays] = useState(initFrom ? 0 : Number(params.get("days") || 30));
   const [from, setFrom] = useState(initFrom);
   const [to, setTo] = useState(params.get("date_to") || "");
-  const pq = periodQuery(days, from, to);
+  const pq = `${periodQuery(days, from, to)}&server=${encodeURIComponent(server)}`;
   const { data, error } = useApi(`/api/reports/detail?path=${encodeURIComponent(path)}&${pq}`);
   if (error) return <div className="banner error">{error}</div>;
   if (!data) return <div className="muted">{tr("Загрузка…")}</div>;
   const a = data.analytics;
   const d = a.duration;
-  const ai = <AiButton path={path} days={days} from={from} to={to} />;
+  const ai = <AiButton path={path} server={server} days={days} from={from} to={to} />;
   const setTab = (t: string) => { const n = new URLSearchParams(params); n.set("tab", t); setParams(n, { replace: true }); };
   const issues = data.recommendations.filter((r: any) => r.priority === "high" || r.priority === "medium").length;
   return (
@@ -390,7 +394,7 @@ export default function ReportDetail() {
       <div className="row between">
         <div>
           <h1>{data.item.name}</h1>
-          <div className="muted">{path} · {TYPES[data.item.type] || data.item.type || "—"} · {fmtDate(data.from)} — {fmtDate(data.to)}</div>
+          <div className="muted">{data.item.server_name && servers.multi ? `${data.item.server_name} · ` : ""}{path} · {TYPES[data.item.type] || data.item.type || "—"} · {fmtDate(data.from)} — {fmtDate(data.to)}</div>
         </div>
         <div className="row wrap">
           <PeriodPicker {...{ days, setDays, from, setFrom, to, setTo }} />

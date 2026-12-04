@@ -545,5 +545,19 @@
  "Не открывали ни разу за время наблюдения": "Not opened during the whole observation period",
  "Не открывали с {0}": "Not opened since {0}",
  "Основная причина: {0} ({1} раз в {2}, последний раз {3}).": "Main cause: {0} ({1} times in {2}, last time {3}).",
- "Основная причина: {0} ({1} раз в {2}).": "Main cause: {0} ({1} times in {2})."
+ "Основная причина: {0} ({1} раз в {2}).": "Main cause: {0} ({1} times in {2}).",
+ "Сервер PBIRS: {0}": "PBIRS server: {0}",
+ "{0} недоступен ({1}): 3 проверки подряд": "{0} is unavailable ({1}): 3 checks in a row",
+ "Нет такого сервера PBIRS": "No such PBIRS server",
+ "Адрес PBIRS: нужен адрес вида https://имя (без /reports)": "PBIRS address: use https://name (without /reports)",
+ "Аутентификация: kerberos, ntlm или none": "Authentication: kerberos, ntlm or none",
+ "id: латиница, цифры и дефис, до 32 символов, например branch-spb": "id: Latin letters, digits and hyphens, up to 32 characters, for example branch-spb",
+ "Основной сервер настраивается в «Настройки → Power BI Report Server»": "The main server is configured in Settings → Power BI Report Server",
+ "Основной сервер нельзя удалить; его сбор выключается в настройках": "The main server cannot be deleted; turn off its collection in Settings",
+ "kind: pbirs или sql": "kind: pbirs or sql",
+ "Сервер с таким id уже есть": "A server with this id already exists",
+ "не задана: каталог и права будут читаться через REST API, журнала просмотров не будет": "not set: the catalog and permissions will be read through the REST API, and there will be no view log",
+ "id сервера PBIRS; пусто — все серверы": "PBIRS server id; empty means all servers",
+ "Название основного сервера": "Main server name",
+ "Так он подписан в интерфейсе. Другие серверы добавляются на странице «Серверы»": "How it is labelled in the UI. Add other servers on the Servers page"
 }

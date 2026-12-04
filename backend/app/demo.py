@@ -12,8 +12,8 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import (Alert, CatalogItem, Execution, HostMetric, LocalUser, LogEvent, Probe, RefreshPlan, RefreshRun,
-                     ServiceState, Subscription, utcnow)
+from .models import (Alert, CatalogItem, Execution, HostMetric, LocalUser, LogEvent, PbirsServer, Probe, RefreshPlan,
+                     RefreshRun, ServiceState, Subscription, utcnow)
 
 log = logging.getLogger("hub.demo")
 DEMO_LOGIN = "demo"
@@ -36,6 +36,17 @@ REPORTS = [
     ("/Marketing/Campaigns 2023", "PowerBIReport", 0, 1_000, {}),
 ]
 FOLDERS = sorted({p.rsplit("/", 1)[0] for p, *_ in REPORTS})
+
+# второй сервер PBIRS (филиал): показать, как хаб следит за несколькими серверами сразу
+BRANCH = "branch"
+BRANCH_NAME = "Branch office"
+BRANCH_HOST = "PBIRS-DEMO02"
+BRANCH_REPORTS = [
+    ("/Finance/P&L", "PowerBIReport", 5, 7_000, {}),
+    ("/Warehouse/Stock levels", "Report", 8, 3_000, {"rsQueryTimeoutExceeded": 0.03}),
+    ("/Warehouse/Picking", "PowerBIReport", 4, 2_500, {}),
+    ("/Sales/Pipeline", "PowerBIReport", 3, 4_500, {"rsHttpRuntimeClientDisconnectionError": 0.05}),
+]
 
 
 def has_data(db: Session) -> bool:
@@ -148,7 +159,7 @@ def seed(db: Session, days: int = 30, rnd: random.Random | None = None) -> dict:
     stats["logs"] = logs.enrich(db, events)
 
     # сервер: метрики, службы, проверки, оповещения
-    for h in range(48, 0, -1):
+    for h in range(48, -1, -1):
         t = now - timedelta(hours=h)
         busy = 1.6 if 9 <= t.hour <= 17 else 1.0
         for name, v in (("cpu_percent", min(97, rnd.gauss(28, 8) * busy)), ("memory_used_percent", rnd.gauss(71, 4)),
@@ -167,8 +178,64 @@ def seed(db: Session, days: int = 30, rnd: random.Random | None = None) -> dict:
                  message="Медленный отчёт /Sales/Regional KPIs: p95 48.0 с за час", first_at=now - timedelta(hours=6),
                  last_at=now - timedelta(hours=2)))
     db.commit()
+    stats["branch"] = seed_branch(db, days, rnd, now)
     log.warning("demo data created: %s", stats)
     return stats
+
+
+def seed_branch(db: Session, days: int, rnd: random.Random, now) -> int:
+    """Второй сервер: свой каталог (часть путей совпадает с головным), просмотры, агент и проверки доступности."""
+    from .monitoring.collectors import sync_catalog
+
+    if db.get(PbirsServer, BRANCH) is None:
+        db.add(PbirsServer(id=BRANCH, name=BRANCH_NAME, url="https://pbirs-branch.contoso.local", auth="kerberos",
+                           enabled=True, created_by="demo"))
+    rows = []
+    for f in sorted({p.rsplit("/", 1)[0] for p, *_ in BRANCH_REPORTS}):
+        rows.append({"ItemID": str(uuid.uuid5(uuid.NAMESPACE_URL, "branch" + f)), "Path": f,
+                     "Name": f.rsplit("/", 1)[-1], "Type": 1, "ModifiedDate": now - timedelta(days=300),
+                     "UserName": "CONTOSO\\BI Users", "RoleName": "Browser"})
+    for path, typ, *_ in BRANCH_REPORTS:
+        rows.append({"ItemID": str(uuid.uuid5(uuid.NAMESPACE_URL, "branch" + path)), "Path": path,
+                     "Name": path.rsplit("/", 1)[-1], "Type": 13 if typ == "PowerBIReport" else 2,
+                     "ModifiedDate": now - timedelta(days=rnd.randint(5, 90)), "UserName": "CONTOSO\\BI Users",
+                     "RoleName": "Browser"})
+    sync_catalog(db, rows, source="sql", server=BRANCH)
+    n = 0
+    for path, _typ, per_day, avg, errors in BRANCH_REPORTS:
+        for d in range(days, -1, -1):
+            day = now - timedelta(days=d)
+            for _ in range(max(0, int(rnd.gauss(per_day, per_day / 3)))):
+                start = day.replace(hour=rnd.choice([7, 8, 9, 10, 11, 13, 14, 15]), minute=rnd.randint(0, 59))
+                if start > now:
+                    continue
+                status = next((c for c, p in errors.items() if rnd.random() < p), "rsSuccess")
+                dur = int(rnd.lognormvariate(0, 0.5) * avg)
+                n += 1
+                db.add(Execution(server=BRANCH, execution_id=uuid.uuid4().hex, item_path=path,
+                                 user_name=rnd.choice(USERS[5:]), item_action="Render", time_start=start,
+                                 time_end=start + timedelta(milliseconds=dur), duration_ms=dur,
+                                 time_data_ms=int(dur * 0.6), time_processing_ms=int(dur * 0.25),
+                                 time_rendering_ms=dur - int(dur * 0.6) - int(dur * 0.25), source="Live",
+                                 status=status, format="HTML5", byte_count=rnd.randint(20_000, 400_000),
+                                 row_count=rnd.randint(10, 20_000)))
+    for h in range(48, -1, -1):
+        t = now - timedelta(hours=h)
+        busy = 1.9 if 8 <= t.hour <= 16 else 1.0
+        for name, v in (("cpu_percent", min(97, rnd.gauss(35, 9) * busy)), ("memory_used_percent", rnd.gauss(83, 3)),
+                        ("memory_available_mb", rnd.gauss(2100, 300)), ("disk_free_percent_c", 14.0)):
+            db.add(HostMetric(server=BRANCH, host=BRANCH_HOST, ts=t, name=name, value=round(v, 1)))
+        for target in ("api", "portal", "reportserver"):
+            ok = not (target == "portal" and h in (6, 7))  # портал филиала дважды не ответил
+            db.add(Probe(server=BRANCH, ts=t, target=target, ok=ok, latency_ms=int(rnd.gauss(420, 90)) if ok else 0,
+                         error="" if ok else "ConnectTimeout: timed out"))
+    db.add(ServiceState(server=BRANCH, host=BRANCH_HOST, service="PowerBIReportServer", status="Running", ts=now))
+    db.add(Subscription(server=BRANCH, id=str(uuid.uuid4()), item_path="/Warehouse/Stock levels",
+                        description="Daily stock to warehouse leads", owner="CONTOSO\\frank", delivery="Email",
+                        schedule="Daily at 06:00", active=True, last_run=now - timedelta(hours=4),
+                        last_status="Mail sent to warehouse@contoso.com", ok=True))
+    db.commit()
+    return n
 
 
 def ensure_demo_user(db: Session) -> None:

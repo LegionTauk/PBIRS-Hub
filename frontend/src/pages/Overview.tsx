@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { fmtDate } from "../api";
 import { useApi } from "../hooks";
+import { selectedServer, serverName, useServers } from "../servers";
 
 function Stat({ label, value, tone, to }: { label: string; value: number | string; tone?: string; to?: string }) {
   const body = (
@@ -35,16 +36,36 @@ function Timeline({ points }: { points: { t: string; executions: number; errors:
   );
 }
 
+function ServersStrip() {
+  const servers = useServers();
+  if (!servers.multi || selectedServer()) return null;
+  const tone: Record<string, string> = { ok: "good", warn: "warn", bad: "bad" };
+  return (
+    <div className="card">
+      <div className="row between"><h3>{tr("Серверы PBIRS")}</h3><Link to="/servers">{tr("Все серверы →")}</Link></div>
+      <div className="row wrap">
+        {servers.items.map((s) => (
+          <span key={s.id} className={`pill ${tone[s.status] || ""}`} title={tr("{0} просмотров, {1} ошибок за 24 часа", s.views, s.errors)}>
+            {s.name}: {s.views} / {s.errors}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function Overview() {
+  const servers = useServers();
   const [hours, setHours] = useState(24);
   const { data, error } = useApi(`/api/overview?hours=${hours}`);
   if (error) return <div className="banner error">{error}</div>;
   if (!data) return <div className="muted">{tr("Загрузка…")}</div>;
   const srv = data.server;
+  const sel = selectedServer();
   return (
     <>
       <div className="row between">
-        <h1>{tr("Обзор")}</h1>
+        <h1>{tr("Обзор")}{servers.multi && <span className="muted"> · {sel ? serverName(servers.items, sel) : tr("все серверы")}</span>}</h1>
         <select value={hours} onChange={(e) => setHours(Number(e.target.value))}>
           <option value={24}>{tr("24 часа")}</option>
           <option value={168}>{tr("7 дней")}</option>
@@ -60,6 +81,7 @@ export default function Overview() {
         <Stat label={tr("упавших подписок")} value={data.subscriptions_failed} tone={data.subscriptions_failed ? "bad" : "good"} to="/subscriptions" />
         <Stat label={tr("открытых оповещений")} value={data.open_alerts} tone={data.open_alerts ? "warn" : "good"} to="/alerts" />
       </div>
+      <ServersStrip />
       <div className="card">
         <h3>{tr("Выполнения и ошибки")}</h3>
         <Timeline points={data.timeline} />
