@@ -85,12 +85,19 @@ jobs:
         shell: pwsh
         run: |
           dotnet publish agent-windows/PbirsHub.Agent.csproj -c Release -o agent-windows/publish
-          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=1.0.0 -o msi/v1
+          [xml]$proj = Get-Content agent-windows/PbirsHub.Agent.csproj
+          $version = $proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          "AGENT_VERSION=$version" >> $env:GITHUB_ENV
+          dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=$version -o msi/v1
           dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=99.0.0 -o msi/v99 --no-incremental
           Get-ChildItem msi -Recurse -Filter *.msi
       - name: Install, upgrade and uninstall
         shell: pwsh
-        run: ./agent-windows/installer/test-msi.ps1 -Msi msi/v1/pbirs-hub-agent-1.0.0.msi -UpgradeMsi msi/v99/pbirs-hub-agent-99.0.0.msi
+        run: ./agent-windows/installer/test-msi.ps1 -Msi msi/v1/pbirs-hub-agent-${{ env.AGENT_VERSION }}.msi -UpgradeMsi msi/v99/pbirs-hub-agent-99.0.0.msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-msi
+          path: msi/v1/*.msi
       - name: MSI logs
         if: failure()
         uses: actions/upload-artifact@v4
