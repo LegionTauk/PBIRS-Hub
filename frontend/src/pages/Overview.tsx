@@ -27,8 +27,8 @@ function Timeline({ points }: { points: { t: string; executions: number; errors:
         return (
           <g key={p.t}>
             <title>{tr("{0}: {1} выполнений, {2} ошибок", fmtDate(p.t), p.executions, p.errors)}</title>
-            <rect x={i * w + w * 0.1} y={40 - h} width={w * 0.8} height={h} className="bar" />
-            {p.errors > 0 && <rect x={i * w + w * 0.1} y={40 - he} width={w * 0.8} height={he} className="bar-err" />}
+            <rect x={i * w + w * 0.1} y={40 - h} width={w * 0.8} height={h} className="tl-bar" />
+            {p.errors > 0 && <rect x={i * w + w * 0.1} y={40 - he} width={w * 0.8} height={he} className="tl-err" />}
           </g>
         );
       })}
@@ -101,7 +101,7 @@ export default function Overview() {
               </span>
             ))}
           </div>
-          <table className="small">
+          {srv.collectors.length > 0 && <table className="small">
             <thead><tr><th>{tr("Сборщик")}</th><th>{tr("Последний запуск")}</th><th>{tr("Состояние")}</th></tr></thead>
             <tbody>
               {srv.collectors.map((c: any) => (
@@ -112,7 +112,7 @@ export default function Overview() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table>}
         </div>
       )}
     </>
