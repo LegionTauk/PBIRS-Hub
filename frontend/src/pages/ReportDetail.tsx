@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { fmtDate, fmtMs, post } from "../api";
 import { useApi } from "../hooks";
+import RefreshRunDetails from "../RefreshRunDetails";
 import { PeriodPicker, TZ, TYPES, periodQuery } from "./Reports";
 
 export function ExecTable({ rows, showPath }: { rows: any[]; showPath?: boolean }) {
@@ -340,7 +341,7 @@ function RefreshTab({ data }: { data: any }) {
             {data.refreshes.map((r: any, i: number) => (
               <tr key={i} title={r.message}>
                 <td>{fmtDate(r.start)}</td><td>{fmtDate(r.end)}</td>
-                <td className={r.ok ? "good-text" : "bad-text"}>{r.status}{!r.ok && r.message ? `: ${r.message.slice(0, 300)}` : ""}</td>
+                <td className={r.ok ? "good-text" : "bad-text"}>{r.status}{!r.ok && r.message ? `: ${r.message.slice(0, 300)}` : ""}<RefreshRunDetails run={r} /></td>
                 <td>{r.cause ? <><b>{r.cause.cause}</b> <span className="muted">{r.cause.advice}</span></> : r.ok ? "" : "—"}</td>
               </tr>
             ))}

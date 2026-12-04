@@ -45,6 +45,7 @@ GRANT SELECT ON dbo.PolicyUserRole    TO [pbirs_hub_ro];
 GRANT SELECT ON dbo.Users             TO [pbirs_hub_ro];
 GRANT SELECT ON dbo.Roles             TO [pbirs_hub_ro];
 GRANT SELECT ON dbo.ConfigurationInfo TO [pbirs_hub_ro];  -- optional
+GRANT SELECT ON dbo.SubscriptionHistory TO [pbirs_hub_ro]; -- optional: full text of data refresh errors
 ```
 
 `ExecutionLog3` is a view. A grant on the view is enough; you don't need a grant on `ExecutionLogStorage`,

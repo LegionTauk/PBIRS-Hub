@@ -214,3 +214,4 @@ pre.log-line { font-family: ui-monospace, Consolas, monospace; max-height: 360px
 .nowrap { white-space: nowrap; }
 td .badge { white-space: nowrap; text-decoration: none; }
 .lang-switch { display: inline-flex; gap: 6px; margin-left: 8px; } .lang-switch button[disabled] { cursor: default; opacity: 1; }
+.refresh-run { margin-top: 6px; color: var(--text); font-weight: normal; }
