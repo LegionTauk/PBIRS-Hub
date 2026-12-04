@@ -14,6 +14,7 @@ from ..db import get_db
 from ..models import (AccessGrant, ApiToken, AuditLog, CatalogItem, DirectoryGroup, DirectoryUser, LlmUsage,
                       LocalAdmin, SyncRun)
 from ..monitoring import collectors
+from ..pbirs import servers
 from ..pbirs.visibility import visible_paths
 from ..redis_client import get_redis
 
@@ -131,21 +132,26 @@ def preview(user_guid: str, _: Principal = Depends(require_admin), db: Session =
 class AgentIn(BaseModel):
     host: str = Field(min_length=1, max_length=256)
     days: int | None = Field(default=365, ge=1, le=3650)
+    server: str = Field(default="default", max_length=32)  # сервер PBIRS, на котором стоит агент
 
 
 @router.get("/agents")
 def list_agents(_: Principal = Depends(require_auditor), db: Session = Depends(get_db)):
     rows = db.scalars(select(ApiToken).where(ApiToken.kind == "agent").order_by(ApiToken.created_at.desc()))
-    return {"items": [{"id": t.id, "host": t.host, "prefix": t.prefix, "revoked": t.revoked,
+    return {"items": [{"id": t.id, "host": t.host, "server": t.server, "prefix": t.prefix, "revoked": t.revoked,
                        "expires_at": _dt(t.expires_at), "last_used_at": _dt(t.last_used_at)} for t in rows]}
 
 
 @router.post("/agents")
 def create_agent(body: AgentIn, p: Principal = Depends(require_admin), db: Session = Depends(get_db)):
+    if servers.get(db, body.server or servers.DEFAULT) is None:
+        raise HTTPException(400, "Нет такого сервера PBIRS")
     token, rec = tokens.issue(db, "agent", f"agent {body.host}", owner_sub=p.sub, owner_name=p.username,
                               host=body.host, days=body.days)
-    audit(db, p.username, "agent.create", body.host)
-    return {"id": rec.id, "host": rec.host, "token": token}  # показывается один раз
+    rec.server = body.server or servers.DEFAULT
+    db.commit()
+    audit(db, p.username, "agent.create", body.host, server=rec.server)
+    return {"id": rec.id, "host": rec.host, "server": rec.server, "token": token}  # показывается один раз
 
 
 @router.delete("/agents/{token_id}")
@@ -314,3 +320,139 @@ def sql_setup(_: Principal = Depends(require_auditor)):
     host, port, instance = server_of(dsn)
     return {"script": text, "login": uid or "pbirs_hub_ro", "database": dbname or "ReportServer",
             "server": host, "port": port, "instance": instance}
+
+
+# ------------------------------------------------------------------ серверы PBIRS
+class ServerIn(BaseModel):
+    id: str = Field(default="", max_length=32)
+    name: str = Field(min_length=1, max_length=128)
+    url: str = Field(min_length=1, max_length=512)
+    auth: str = "kerberos"
+    username: str = Field(default="", max_length=256)
+    password: str | None = None  # None или маска — оставить сохранённый
+    sql_dsn: str | None = None
+    enabled: bool = True
+
+
+def _server_values(body: ServerIn, old: servers.ServerConfig | None) -> servers.ServerConfig:
+    from urllib.parse import urlsplit
+
+    from ..settings_store import MASK
+
+    url = body.url.strip().rstrip("/")
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise HTTPException(400, "Адрес PBIRS: нужен адрес вида https://имя (без /reports)")
+    if url.lower().endswith("/reports"):
+        url = url[: -len("/reports")]
+    if body.auth not in servers.AUTH:
+        raise HTTPException(400, "Аутентификация: kerberos, ntlm или none")
+    keep = lambda v: v is None or v == MASK  # noqa: E731
+    cfg = servers.ServerConfig(id=body.id, name=body.name.strip(), url=url, auth=body.auth,
+                               username=body.username.strip(), enabled=body.enabled)
+    return servers.with_secrets(cfg, password=(old.password if old else "") if keep(body.password) else body.password,
+                                sql_dsn=(old.sql_dsn if old else "") if keep(body.sql_dsn) else body.sql_dsn.strip())
+
+
+def _save_server(db: Session, cfg: servers.ServerConfig, actor: str, create: bool) -> None:
+    from ..models import PbirsServer, utcnow
+    from ..settings_store import _encrypt
+
+    row = db.get(PbirsServer, cfg.id)
+    if create:
+        if row is not None or cfg.id == servers.DEFAULT:
+            raise HTTPException(409, "Сервер с таким id уже есть")
+        row = PbirsServer(id=cfg.id, created_by=actor)
+        db.add(row)
+    row.name, row.url, row.auth, row.username, row.enabled = cfg.name, cfg.url, cfg.auth, cfg.username, cfg.enabled
+    row.secrets = _encrypt({"password": cfg.password, "sql_dsn": cfg.sql_dsn})
+    row.updated_at = utcnow()
+    db.commit()
+
+
+@router.get("/servers")
+def list_servers(_: Principal = Depends(require_auditor), db: Session = Depends(get_db)):
+    """Все серверы PBIRS: основной (из настроек) и дополнительные. Секреты не отдаются."""
+    return {"items": [c.public() for c in servers.all_configs(db)]}
+
+
+@router.post("/servers")
+def create_server(body: ServerIn, p: Principal = Depends(require_admin), db: Session = Depends(get_db)):
+    sid = body.id.strip().lower()
+    if not servers.ID_RE.match(sid) or sid == servers.DEFAULT:
+        raise HTTPException(400, "id: латиница, цифры и дефис, до 32 символов, например branch-spb")
+    cfg = _server_values(body.model_copy(update={"id": sid}), None)
+    _save_server(db, cfg, p.username, create=True)
+    audit(db, p.username, "server.create", sid, **{k: v for k, v in cfg.public().items() if k != "id"})
+    return cfg.public()
+
+
+@router.put("/servers/{sid}")
+def update_server(sid: str, body: ServerIn, p: Principal = Depends(require_admin), db: Session = Depends(get_db)):
+    if sid == servers.DEFAULT:
+        raise HTTPException(400, "Основной сервер настраивается в «Настройки → Power BI Report Server»")
+    old = servers.get(db, sid)
+    if old is None:
+        raise HTTPException(404)
+    cfg = _server_values(body.model_copy(update={"id": sid}), old)
+    _save_server(db, cfg, p.username, create=False)
+    audit(db, p.username, "server.update", sid, **{k: v for k, v in cfg.public().items() if k != "id"})
+    return cfg.public()
+
+
+class ServerDeleteIn(BaseModel):
+    purge: bool = False  # удалить и собранные данные сервера
+    reason: str = Field(default="", max_length=500)
+
+
+@router.post("/servers/{sid}/delete")
+def delete_server(sid: str, body: ServerDeleteIn, p: Principal = Depends(require_admin),
+                  db: Session = Depends(get_db)):
+    from sqlalchemy import delete
+
+    from ..models import (Alert, CatalogAcl, CollectorState, Execution, HostMetric, LogEvent, PbirsServer, Probe,
+                          RefreshPlan, RefreshRun, ServiceState, Subscription)
+
+    if sid == servers.DEFAULT:
+        raise HTTPException(400, "Основной сервер нельзя удалить; его сбор выключается в настройках")
+    row = db.get(PbirsServer, sid)
+    if row is None and not body.purge:
+        raise HTTPException(404)
+    deleted = 0
+    if row is not None:
+        db.delete(row)
+    if body.purge:
+        for model in (Execution, RefreshRun, RefreshPlan, Subscription, Probe, HostMetric, ServiceState, LogEvent,
+                      Alert, CatalogAcl, CatalogItem):
+            deleted += db.execute(delete(model).where(model.server == sid)).rowcount or 0
+        for st in db.scalars(select(CollectorState).where(CollectorState.name.like(f"%@{sid}"))):
+            db.delete(st)
+    for t in db.scalars(select(ApiToken).where(ApiToken.kind == "agent", ApiToken.server == sid)):
+        t.revoked = True  # агенты удалённого сервера больше не принимаются
+    db.commit()
+    _flush_visibility()
+    audit(db, p.username, "server.delete", sid, purge=body.purge, deleted=deleted, reason=body.reason)
+    return {"ok": True, "deleted": deleted}
+
+
+class ServerTestIn(ServerIn):
+    kind: str = "pbirs"  # pbirs | sql
+
+
+@router.post("/servers/test")
+def test_server(body: ServerTestIn, p: Principal = Depends(require_admin), db: Session = Depends(get_db)):
+    """Проверка подключения к серверу с несохранёнными значениями формы (как «Проверить» в настройках)."""
+    from .. import checks
+
+    if body.kind not in ("pbirs", "sql"):
+        raise HTTPException(400, "kind: pbirs или sql")
+    sid = body.id.strip().lower()
+    old = servers.get(db, sid) if sid else None
+    cfg = _server_values(body, old)
+    if body.kind == "sql" and not cfg.sql_dsn:
+        return {"ok": False, "steps": [{"step": "Строка подключения", "ok": False, "warn": False, "ms": 0,
+                                        "detail": "не задана: каталог и права будут читаться через REST API, "
+                                                  "журнала просмотров не будет"}]}
+    res = checks.run(body.kind, server=cfg)
+    audit(db, p.username, "server.test", sid or cfg.url, kind=body.kind, ok=res["ok"])
+    return res

@@ -172,6 +172,8 @@ EDITABLE: dict[str, Field] = {
     "retention_days": Field("general", "Хранить историю, дней", "int", min=7, max=3650),
 
     "pbirs_enabled": Field("pbirs", "Сбор данных PBIRS включён", "bool"),
+    "pbirs_server_name": Field("pbirs", "Название основного сервера",
+                               help="Так он подписан в интерфейсе. Другие серверы добавляются на странице «Серверы»"),
     "pbirs_url": Field("pbirs", "Адрес PBIRS", "url", "https://pbirs.corp.local (без /reports)"),
     "pbirs_auth": Field("pbirs", "Аутентификация", "choice", choices=("kerberos", "ntlm", "none")),
     "pbirs_username": Field("pbirs", "Учётка для NTLM", help="CORP\\svc-pbirs-hub"),

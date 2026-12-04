@@ -1,4 +1,6 @@
 import { tr } from "../i18n";
+import { ServerTag } from "../ServerTag";
+import { useServers } from "../servers";
 import { useEffect, useState } from "react";
 import { api, del, fmtDate, post } from "../api";
 import { useMe } from "../App";
@@ -102,10 +104,12 @@ function Grants() {
 function Agents() {
   const me = useMe();
   const { data, reload } = useApi("/api/admin/agents");
+  const servers = useServers();
   const [host, setHost] = useState("");
+  const [server, setServer] = useState("default");
   const [token, setToken] = useState<string | null>(null);
   async function create() {
-    const r = await post("/api/admin/agents", { host });
+    const r = await post("/api/admin/agents", { host, server });
     setToken(r.token); setHost(""); reload();
   }
   return (
@@ -114,6 +118,11 @@ function Agents() {
       {me.roles!.admin && (
         <div className="form inline">
           <input placeholder={tr("Имя сервера (как в $env:COMPUTERNAME)")} value={host} onChange={(e) => setHost(e.target.value)} />
+          {servers.items.length > 1 && (
+            <select value={server} onChange={(e) => setServer(e.target.value)} title={tr("Сервер PBIRS, на котором стоит агент")}>
+              {servers.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          )}
           <button className="button" disabled={!host} onClick={create}>{tr("Выпустить токен")}</button>
         </div>
       )}
@@ -123,7 +132,7 @@ function Agents() {
         <tbody>
           {data?.items.map((a: any) => (
             <tr key={a.id} className={a.revoked ? "muted" : ""}>
-              <td>{a.host}</td><td className="mono">{a.prefix}…</td><td>{fmtDate(a.last_used_at)}</td><td>{fmtDate(a.expires_at)}</td>
+              <td><ServerTag id={a.server} />{a.host}</td><td className="mono">{a.prefix}…</td><td>{fmtDate(a.last_used_at)}</td><td>{fmtDate(a.expires_at)}</td>
               <td>{!a.revoked && me.roles!.admin && <button className="link danger" onClick={() => del(`/api/admin/agents/${a.id}`).then(reload)}>{tr("отозвать")}</button>}</td>
             </tr>
           ))}

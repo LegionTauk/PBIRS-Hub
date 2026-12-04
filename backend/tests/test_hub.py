@@ -312,7 +312,7 @@ def test_refresh_plans_fallback_when_collection_405(db, seed):
     assert collect_refreshes(db, PbirsClient(transport=httpx.MockTransport(handler))) == {"plans": 1, "new_runs": 0}
     from app.models import RefreshPlan
 
-    assert db.get(RefreshPlan, pid).item_path == "/Финансы/P&L"
+    assert db.get(RefreshPlan, ("default", pid)).item_path == "/Финансы/P&L"
 
 
 def test_analyst_with_empty_catalog_gets_zeros_not_500(client, db, seed):

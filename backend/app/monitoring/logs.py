@@ -16,7 +16,7 @@ from .diagnose import RULES, diagnose_text, short
 
 _RULE_INFO = {k: {"key": k, "cause": c, "advice": a} for _, k, c, a in RULES}
 _STOP = set("/'\"\n\r\t?<>|;,)]}")
-_cache: dict = {"at": 0.0, "matcher": None}
+_cache: dict = {}  # сервер → (время, PathMatcher)
 
 
 class PathMatcher:
@@ -55,16 +55,19 @@ class PathMatcher:
         return best
 
 
-def matcher(db: Session, ttl: float = 300) -> PathMatcher:
+def matcher(db: Session, ttl: float = 300, server: str = "default") -> PathMatcher:
     now = time.monotonic()
-    if _cache["matcher"] is None or now - _cache["at"] > ttl:
-        paths = db.scalars(select(CatalogItem.path).where(CatalogItem.type != "Folder")).all()
-        _cache.update(matcher=PathMatcher(list(paths)), at=now)
-    return _cache["matcher"]
+    at, m = _cache.get(server, (0.0, None))
+    if m is None or now - at > ttl:
+        paths = db.scalars(select(CatalogItem.path).where(CatalogItem.server == server,
+                                                          CatalogItem.type != "Folder")).all()
+        m = PathMatcher(list(paths))
+        _cache[server] = (now, m)
+    return m
 
 
 def reset_cache() -> None:
-    _cache.update(matcher=None, at=0.0)
+    _cache.clear()
 
 
 def digest(host: str, ts: datetime, source: str, message: str) -> str:
@@ -76,7 +79,6 @@ def digest(host: str, ts: datetime, source: str, message: str) -> str:
 
 def enrich(db: Session, events: list[LogEvent]) -> int:
     """Привязать к отчётам, определить причину, отбросить повторы. Возвращает число новых записей."""
-    m = matcher(db)
     for e in events:
         e.digest = digest(e.host, e.ts, e.source, e.message)
     known = set(db.scalars(select(LogEvent.digest).where(LogEvent.digest.in_([e.digest for e in events])))) \
@@ -86,7 +88,8 @@ def enrich(db: Session, events: list[LogEvent]) -> int:
         if e.digest in known:
             continue
         known.add(e.digest)
-        e.item_path = m.find(e.message)[:850]
+        e.server = e.server or "default"
+        e.item_path = matcher(db, server=e.server).find(e.message)[:850]
         d = diagnose_text(e.message)
         e.cause = d["key"] if d else ""
         db.add(e)
@@ -102,10 +105,14 @@ def signature(message: str) -> str:
     return _NORM.sub("…", short(message, 300))
 
 
-def agent_status(db: Session) -> dict:
-    last_log = db.scalar(select(func.max(LogEvent.ts)))
-    last_metric = db.scalar(select(func.max(HostMetric.ts)))
-    hosts = db.scalars(select(HostMetric.host).distinct()).all()
+def agent_status(db: Session, server: str | None = None) -> dict:
+    lq, mq, hq = select(func.max(LogEvent.ts)), select(func.max(HostMetric.ts)), select(HostMetric.host).distinct()
+    if server:
+        lq, mq, hq = (lq.where(LogEvent.server == server), mq.where(HostMetric.server == server),
+                      hq.where(HostMetric.server == server))
+    last_log = db.scalar(lq)
+    last_metric = db.scalar(mq)
+    hosts = db.scalars(hq).all()
     last = last_metric
     online = bool(last and _aware(last) > utcnow() - timedelta(minutes=15))
     return {"connected": online, "hosts": list(hosts), "last_seen": last.isoformat() if last else None,
@@ -119,14 +126,17 @@ def _aware(dt: datetime) -> datetime:
 
 
 def report_logs(db: Session, path: str, since: datetime, until: datetime, error_times: list[datetime],
-                include_unlinked: bool, window_s: int = 90, limit: int = 2000) -> list[LogEvent]:
-    """Записи журналов по отчёту: упоминающие отчёт и (для аудиторов) непривязанные ошибки рядом с его сбоями."""
+                include_unlinked: bool, window_s: int = 90, limit: int = 2000,
+                server: str = "default") -> list[LogEvent]:
+    """Записи журналов по отчёту: упоминающие отчёт и (для аудиторов) непривязанные ошибки рядом с его сбоями.
+    Только с того сервера PBIRS, где опубликован отчёт."""
     cond = and_(LogEvent.item_path == path, LogEvent.ts >= since, LogEvent.ts < until)
     if include_unlinked and error_times:
         w = timedelta(seconds=window_s)
         near = or_(*[and_(LogEvent.ts >= t - w, LogEvent.ts <= t + w) for t in sorted(error_times)[-200:]])
         cond = or_(cond, and_(LogEvent.item_path == "", LogEvent.level == "ERROR", near))
-    return list(db.scalars(select(LogEvent).where(cond).order_by(LogEvent.ts.desc()).limit(limit)))
+    return list(db.scalars(select(LogEvent).where(LogEvent.server == server, cond)
+                           .order_by(LogEvent.ts.desc()).limit(limit)))
 
 
 def analyze(events: list[LogEvent], path: str, agent: dict, refresh_msgs: list[str]) -> dict:
@@ -197,7 +207,7 @@ def _ru(iso: str) -> str:
 
 def event_dict(e: LogEvent, path: str) -> dict:
     d = _RULE_INFO.get(e.cause)
-    return {"id": e.id, "ts": e.ts.isoformat(), "host": e.host, "level": e.level, "source": e.source,
+    return {"id": e.id, "ts": e.ts.isoformat(), "server": e.server, "host": e.host, "level": e.level, "source": e.source,
             "message": e.message[:4000], "linked": e.item_path == path,
             "summary": short(unquote(e.message) if "%" in e.message else e.message, 300),
             "cause": d}

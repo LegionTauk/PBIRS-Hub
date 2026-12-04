@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import (Alert, CatalogAcl, CatalogItem, CollectorState, Execution, HostMetric, LogEvent, Probe,
                       RefreshPlan, RefreshRun, Subscription, SyncRun, utcnow)
-from ..pbirs import catalogdb
+from ..pbirs import catalogdb, servers
 from ..pbirs.rest import PbirsClient
+from ..pbirs.servers import DEFAULT, ServerConfig
 from ..redis_client import get_redis
 from .alerts import raise_alert, resolve_alert
 
@@ -105,18 +106,24 @@ def catalog_from_rest(client: PbirsClient) -> list[dict]:
     return rows
 
 
-def sync_catalog_auto(db: Session, client_factory: Callable[[], PbirsClient] | None = None) -> dict:
+def _sid(cfg: ServerConfig | None) -> str:
+    return cfg.id if cfg is not None else DEFAULT
+
+
+def sync_catalog_auto(db: Session, client_factory: Callable[[], PbirsClient] | None = None,
+                      server: ServerConfig | None = None) -> dict:
     """Каталог из базы ReportServer; если SQL недоступен — через REST API (без журнала выполнений)."""
     try:
-        rows = catalogdb.items_with_acl()
+        rows = catalogdb.items_with_acl(server.sql_dsn) if server and not server.is_default \
+            else catalogdb.items_with_acl()
     except Exception as e:  # noqa: BLE001
         sql_error = catalogdb.explain(e)
         log.warning("catalog via SQL failed, falling back to REST: %s", e)
     else:
-        return sync_catalog(db, rows)
-    client = (client_factory or PbirsClient)()
+        return sync_catalog(db, rows, server=_sid(server))
+    client = (client_factory or (lambda: PbirsClient(server=server)))()
     try:
-        stats = sync_catalog(db, catalog_from_rest(client), source="rest")
+        stats = sync_catalog(db, catalog_from_rest(client), source="rest", server=_sid(server))
     finally:
         client.close()
     return {**stats, "warning": f"Каталог загружен через REST API: база ReportServer недоступна ({sql_error})"}
@@ -128,7 +135,7 @@ def _item_type(v) -> str:
     return str(v)
 
 
-def sync_catalog(db: Session, rows: list[dict] | None = None, source: str = "sql") -> dict:
+def sync_catalog(db: Session, rows: list[dict] | None = None, source: str = "sql", server: str = DEFAULT) -> dict:
     rows = catalogdb.items_with_acl() if rows is None else rows
     run = SyncRun(kind="catalog")
     db.add(run)
@@ -138,16 +145,16 @@ def sync_catalog(db: Session, rows: list[dict] | None = None, source: str = "sql
     for r in rows:
         iid = str(r["ItemID"]).lower()
         if iid not in items:
-            items[iid] = CatalogItem(item_id=iid, path=r["Path"], name=r["Name"],
+            items[iid] = CatalogItem(server=server, item_id=iid, path=r["Path"], name=r["Name"],
                                      type=_item_type(r["Type"]),
                                      modified_at=parse_dt(r.get("ModifiedDate")), synced_at=now)
         if r.get("UserName"):
             acl.add((iid, str(r["UserName"]).lower(), str(r["RoleName"])))
-    db.execute(delete(CatalogAcl))
-    db.execute(delete(CatalogItem))
+    db.execute(delete(CatalogAcl).where(CatalogAcl.server == server))
+    db.execute(delete(CatalogItem).where(CatalogItem.server == server))
     db.add_all(items.values())
-    db.add_all(CatalogAcl(item_id=i, principal=p, role=ro) for i, p, ro in acl)
-    stats = {"items": len(items), "acl": len(acl), "source": source}
+    db.add_all(CatalogAcl(server=server, item_id=i, principal=p, role=ro) for i, p, ro in acl)
+    stats = {"items": len(items), "acl": len(acl), "source": source, "server": server}
     run.ok, run.stats, run.finished_at = True, stats, utcnow()
     db.commit()
     for k in get_redis().scan_iter("vis:*"):  # права поменялись — сбросить кэш видимости
@@ -156,13 +163,17 @@ def sync_catalog(db: Session, rows: list[dict] | None = None, source: str = "sql
 
 
 # ------------------------------------------------------------------ выполнения (ExecutionLog3)
-def collect_executions(db: Session, fetch: Callable[[datetime], list[dict]] | None = None) -> dict:
-    fetch = fetch or catalogdb.executions_since
-    st = _state(db, "executions")
+def collect_executions(db: Session, fetch: Callable[[datetime], list[dict]] | None = None,
+                       server: ServerConfig | None = None) -> dict:
+    sid = _sid(server)
+    if fetch is None:
+        dsn = server.sql_dsn if server else None
+        fetch = lambda since: catalogdb.executions_since(since, dsn=dsn)  # noqa: E731
+    st = _state(db, servers.collector_name("executions", sid))
     since = parse_dt(st.cursor) or (utcnow() - timedelta(days=7))
     rows = fetch(since)
     seen = set(db.execute(select(Execution.execution_id, Execution.item_action).where(
-        Execution.time_start >= since)).all())
+        Execution.server == sid, Execution.time_start >= since)).all())
     added = 0
     last = since
     for r in rows:
@@ -173,7 +184,7 @@ def collect_executions(db: Session, fetch: Callable[[datetime], list[dict]] | No
         seen.add(key)
         end = parse_dt(r.get("TimeEnd"))
         db.add(Execution(
-            execution_id=key[0], item_path=r.get("ItemPath") or "", user_name=r.get("UserName") or "",
+            server=sid, execution_id=key[0], item_path=r.get("ItemPath") or "", user_name=r.get("UserName") or "",
             item_action=key[1], time_start=start, time_end=end,
             duration_ms=int((end - start).total_seconds() * 1000) if end and start else 0,
             time_data_ms=int(r.get("TimeDataRetrieval") or 0), time_processing_ms=int(r.get("TimeProcessing") or 0),
@@ -215,15 +226,17 @@ def refresh_plans(client: PbirsClient) -> list[dict]:
 
 
 def collect_refreshes(db: Session, client: PbirsClient) -> dict:
+    cfg = getattr(client, "server", None)
+    sid = _sid(cfg)
     plans = refresh_plans(client)
     new_runs = 0
     for p in plans:
         pid = str(p["Id"]).lower()
         path = p.get("CatalogItemPath") or ""
         last_run = parse_dt(p.get("LastRunTime"))
-        rec = db.get(RefreshPlan, pid)
+        rec = db.get(RefreshPlan, (sid, pid))
         changed = rec is None or (last_run and (rec.last_run is None or last_run > parse_dt(rec.last_run)))
-        rec = rec or RefreshPlan(id=pid)
+        rec = rec or RefreshPlan(server=sid, id=pid)
         rec.item_path, rec.description, rec.owner = path, p.get("Description") or "", p.get("Owner") or ""
         rec.schedule = p.get("ScheduleDescription") or ""
         rec.last_run, rec.last_status = last_run, p.get("LastStatus") or ""
@@ -232,31 +245,32 @@ def collect_refreshes(db: Session, client: PbirsClient) -> dict:
         if changed:
             for h in client.api(f"CacheRefreshPlans({pid})/History").get("value", []):
                 hid = f"{pid}:{h.get('SubscriptionHistoryId', h.get('Id'))}"
-                if db.get(RefreshRun, hid) is not None:
+                if db.get(RefreshRun, (sid, hid)) is not None:
                     continue
                 status = h.get("Status") or ""
                 ok = not is_failure(status) and not is_failure(h.get("Message"))
-                db.add(RefreshRun(id=hid, plan_id=pid, item_path=h.get("CatalogItemPath") or path,
+                db.add(RefreshRun(server=sid, id=hid, plan_id=pid, item_path=h.get("CatalogItemPath") or path,
                                   owner=h.get("Owner") or rec.owner, start_time=parse_dt(h.get("StartTime")),
                                   end_time=parse_dt(h.get("EndTime")), status=status, ok=ok,
                                   message=(h.get("Message") or "")[:4000]))
                 new_runs += 1
-        key = f"refresh:{pid}"
+        key = servers.alert_key(sid, f"refresh:{pid}")
         if rec.ok:
             resolve_alert(db, key)
         else:
             raise_alert(db, key, "refresh_failed", "warning",
-                        f"Обновление данных не выполнено: {path}. {rec.last_status}"[:2000], item_path=path)
+                        f"Обновление данных не выполнено: {path}. {rec.last_status}"[:2000], item_path=path, server=sid)
     db.commit()
     return {"plans": len(plans), "new_runs": new_runs}
 
 
 def collect_subscriptions(db: Session, client: PbirsClient) -> dict:
+    srv = _sid(getattr(client, "server", None))
     subs = client.get_all("Subscriptions")
     failed = 0
     for s in subs:
-        sid = str(s["Id"]).lower()
-        rec = db.get(Subscription, sid) or Subscription(id=sid)
+        sub_id = str(s["Id"]).lower()
+        rec = db.get(Subscription, (srv, sub_id)) or Subscription(server=srv, id=sub_id)
         rec.item_path = s.get("Report") or ""
         rec.description, rec.owner = s.get("Description") or "", s.get("Owner") or ""
         rec.delivery = s.get("DeliveryExtension") or ""
@@ -265,31 +279,36 @@ def collect_subscriptions(db: Session, client: PbirsClient) -> dict:
         rec.last_run, rec.last_status = parse_dt(s.get("LastRunTime")), s.get("LastStatus") or ""
         rec.ok = not is_failure(rec.last_status)
         db.merge(rec)
-        key = f"subscription:{sid}"
+        key = servers.alert_key(srv, f"subscription:{sub_id}")
         if rec.ok or not rec.active:
             resolve_alert(db, key)
         else:
             failed += 1
             raise_alert(db, key, "subscription_failed", "warning",
-                        f"Подписка «{rec.description}» не доставлена: {rec.last_status}"[:2000], item_path=rec.item_path)
+                        f"Подписка «{rec.description}» не доставлена: {rec.last_status}"[:2000], item_path=rec.item_path,
+                        server=srv)
     db.commit()
     return {"subscriptions": len(subs), "failed": failed}
 
 
 # ------------------------------------------------------------------ доступность
 def probe_all(db: Session, client: PbirsClient) -> dict:
+    cfg = getattr(client, "server", None)
+    sid = _sid(cfg)
     out = {}
     for target in ("api", "portal", "reportserver"):
         ok, ms, err = client.probe(target)
-        db.add(Probe(target=target, ok=ok, latency_ms=ms, error=err))
+        db.add(Probe(server=sid, target=target, ok=ok, latency_ms=ms, error=err))
         out[target] = ok
     db.commit()
     for target in out:
-        last3 = db.scalars(select(Probe.ok).where(Probe.target == target).order_by(Probe.ts.desc(), Probe.id.desc())
-                           .limit(3)).all()
-        key = f"probe:{target}"
+        last3 = db.scalars(select(Probe.ok).where(Probe.server == sid, Probe.target == target)
+                           .order_by(Probe.ts.desc(), Probe.id.desc()).limit(3)).all()
+        key = servers.alert_key(sid, f"probe:{target}")
         if len(last3) == 3 and not any(last3):
-            raise_alert(db, key, "server_unavailable", "critical", f"PBIRS недоступен ({target}): 3 проверки подряд")
+            name = cfg.name if cfg is not None and not cfg.is_default else "PBIRS"
+            raise_alert(db, key, "server_unavailable", "critical", f"{name} недоступен ({target}): 3 проверки подряд",
+                        server=sid)
         elif last3 and last3[0]:
             resolve_alert(db, key)
     return out
@@ -301,40 +320,43 @@ def evaluate_rules(db: Session) -> dict:
     now = utcnow()
     fired = 0
     # медленные отчёты: p95 длительности за последний час
-    rows = db.execute(select(Execution.item_path, Execution.duration_ms)
+    rows = db.execute(select(Execution.server, Execution.item_path, Execution.duration_ms)
                       .where(Execution.time_start >= now - timedelta(hours=1))).all()
-    by_item: dict[str, list[int]] = {}
-    for path, ms in rows:
-        by_item.setdefault(path, []).append(ms)
-    for path, values in by_item.items():
+    by_item: dict[tuple[str, str], list[int]] = {}
+    for sid, path, ms in rows:
+        by_item.setdefault((sid, path), []).append(ms)
+    for (sid, path), values in by_item.items():
         if len(values) < 5:
             continue
         p95 = statistics.quantiles(values, n=20)[18] / 1000
-        key = f"slow:{path}"
+        key = servers.alert_key(sid, f"slow:{path}")
         if p95 > s.alert_slow_report_p95_seconds:
             raise_alert(db, key, "slow_report", "warning", f"Медленный отчёт {path}: p95 {p95:.1f} с за час",
-                        item_path=path)
+                        item_path=path, server=sid)
             fired += 1
         else:
             resolve_alert(db, key)
     # агент молчит
-    hosts = db.execute(select(HostMetric.host, func.max(HostMetric.ts)).group_by(HostMetric.host)).all()
-    for host, last in hosts:
+    hosts = db.execute(select(HostMetric.host, func.max(HostMetric.ts), func.max(HostMetric.server))
+                       .group_by(HostMetric.host)).all()
+    for host, last, sid in hosts:
         last = last if last.tzinfo else last.replace(tzinfo=timezone.utc)
         key = f"agent:{host}"
         if now - last > timedelta(minutes=s.alert_agent_silence_minutes):
-            raise_alert(db, key, "agent_silent", "critical", f"Агент на {host} не присылает данные с {last:%H:%M} UTC")
+            raise_alert(db, key, "agent_silent", "critical", f"Агент на {host} не присылает данные с {last:%H:%M} UTC",
+                        server=sid or DEFAULT)
             fired += 1
         else:
             resolve_alert(db, key)
     # CPU выше порога 5 минут подряд
-    for (host,) in db.execute(select(HostMetric.host).distinct()).all():
+    for host, sid in db.execute(select(HostMetric.host, func.max(HostMetric.server)).group_by(HostMetric.host)).all():
         cpu = db.scalars(select(HostMetric.value).where(
             HostMetric.host == host, HostMetric.name == "cpu_percent",
             HostMetric.ts >= now - timedelta(minutes=5))).all()
         key = f"cpu:{host}"
         if len(cpu) >= 5 and min(cpu) > s.alert_cpu_percent:
-            raise_alert(db, key, "high_cpu", "warning", f"CPU на {host} выше {s.alert_cpu_percent:.0f}% 5 минут")
+            raise_alert(db, key, "high_cpu", "warning", f"CPU на {host} выше {s.alert_cpu_percent:.0f}% 5 минут",
+                        server=sid or DEFAULT)
             fired += 1
         elif cpu:
             resolve_alert(db, key)
