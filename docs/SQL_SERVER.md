@@ -38,6 +38,7 @@ GRANT SELECT ON dbo.PolicyUserRole    TO [pbirs_hub_ro];
 GRANT SELECT ON dbo.Users             TO [pbirs_hub_ro];
 GRANT SELECT ON dbo.Roles             TO [pbirs_hub_ro];
 GRANT SELECT ON dbo.ConfigurationInfo TO [pbirs_hub_ro];  -- необязательно
+GRANT SELECT ON dbo.SubscriptionHistory TO [pbirs_hub_ro]; -- необязательно: полный текст ошибок обновления данных
 ```
 
 `ExecutionLog3` — представление. Прав на него достаточно, отдельные права на `ExecutionLogStorage` не нужны, потому что владелец у них общий (`dbo`).
