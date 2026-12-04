@@ -4,7 +4,7 @@
 # Images are built on the server from downloaded base images; postgres and redis are pulled there too.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=${VERSION:-0.8.0}
+VERSION=${VERSION:-0.9.0}
 OUT=dist/pbirs-hub-deploy
 
 (cd frontend && npm ci --no-audit --no-fund && npm run build)

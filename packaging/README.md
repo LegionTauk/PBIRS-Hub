@@ -1,4 +1,4 @@
-# PBIRS Hub 0.8.0: deployment package (Docker)
+# PBIRS Hub 0.9.0: deployment package (Docker)
 
 **English** · [Русский](README.ru.md)
 
@@ -37,7 +37,7 @@ Prebuilt images are also published to GHCR with every release: `ghcr.io/legionta
 ## Install
 
 ```bash
-tar xzf pbirs-hub-deploy-0.8.0.tar.gz && cd pbirs-hub-deploy
+tar xzf pbirs-hub-deploy-0.9.0.tar.gz && cd pbirs-hub-deploy
 cp /path/corp-ca.crt certs/      # if LDAPS/Keycloak/PBIRS use internal certificates
 bash install.sh                  # 3–5 minutes; prints the admin login and temporary password at the end
 ```

@@ -8,7 +8,7 @@
 #   Extra build options: DOCKER_BUILD_OPTS="--network host" bash install.sh
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=0.8.0
+VERSION=0.9.0
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 die() { printf '\n\033[31mError: %s\033[0m\n' "$*" >&2; exit 1; }
