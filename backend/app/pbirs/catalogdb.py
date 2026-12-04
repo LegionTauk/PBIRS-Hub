@@ -65,10 +65,10 @@ def explain(e: Exception) -> str:
 
 
 @contextmanager
-def connect() -> Iterator:
+def connect(dsn: str | None = None) -> Iterator:
     import pyodbc
 
-    conn = pyodbc.connect(get_settings().pbirs_sql_dsn, timeout=10, readonly=True)
+    conn = pyodbc.connect(dsn or get_settings().pbirs_sql_dsn, timeout=10, readonly=True)
     try:
         yield conn
     finally:
@@ -80,15 +80,15 @@ def _rows(cursor) -> list[dict]:
     return [dict(zip(cols, row)) for row in cursor.fetchall()]
 
 
-def items_with_acl() -> list[dict]:
-    with connect() as conn:
+def items_with_acl(dsn: str | None = None) -> list[dict]:
+    with connect(dsn) as conn:
         cur = conn.cursor()
         cur.execute(SQL_ITEMS_ACL)
         return _rows(cur)
 
 
-def executions_since(since: datetime, limit: int = 20000) -> list[dict]:
-    with connect() as conn:
+def executions_since(since: datetime, limit: int = 20000, dsn: str | None = None) -> list[dict]:
+    with connect(dsn) as conn:
         cur = conn.cursor()
         cur.execute(SQL_EXECUTIONS, limit, since)
         return _rows(cur)

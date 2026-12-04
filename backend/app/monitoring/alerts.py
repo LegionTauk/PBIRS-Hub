@@ -23,12 +23,12 @@ def _aware(dt: datetime | None) -> datetime | None:
 
 
 def raise_alert(db: Session, key: str, kind: str, severity: str, message: str, item_path: str = "",
-                notify: bool = True) -> Alert:
+                notify: bool = True, server: str = "default") -> Alert:
     a = db.scalar(select(Alert).where(Alert.key == key, Alert.resolved.is_(False)))
     now = utcnow()
     if a is None:
         a = Alert(key=key, kind=kind, severity=severity, message=message, item_path=item_path,
-                  first_at=now, last_at=now)
+                  first_at=now, last_at=now, server=server)
         db.add(a)
     else:
         a.last_at, a.message, a.severity = now, message, severity
@@ -61,8 +61,16 @@ def send(a: Alert) -> None:
     from ..i18n import tr
 
     lang = s.alert_language
+    where = ""
+    if a.server and a.server != "default":
+        from ..db import session_scope
+        from ..pbirs.servers import names
+
+        with session_scope() as db:
+            where = tr(f"Сервер PBIRS: {names(db).get(a.server, a.server)}\n", lang)
     body = tr(f"{tr(a.message, lang)}\n\nОбъект: {a.item_path or tr('сервер', lang)}\nВремя: {a.last_at:%Y-%m-%d %H:%M UTC}\n"
               f"{s.public_url}/alerts", lang)
+    body = where + body
     if s.smtp_host and s.alert_emails:
         try:
             msg = EmailMessage()

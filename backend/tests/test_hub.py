@@ -312,7 +312,7 @@ def test_refresh_plans_fallback_when_collection_405(db, seed):
     assert collect_refreshes(db, PbirsClient(transport=httpx.MockTransport(handler))) == {"plans": 1, "new_runs": 0}
     from app.models import RefreshPlan
 
-    assert db.get(RefreshPlan, pid).item_path == "/Финансы/P&L"
+    assert db.get(RefreshPlan, ("default", pid)).item_path == "/Финансы/P&L"
 
 
 def test_analyst_with_empty_catalog_gets_zeros_not_500(client, db, seed):
@@ -438,7 +438,7 @@ def test_refresh_details_from_catalog_when_rest_has_none(db, seed):
     start = (now() - timedelta(hours=3)).replace(microsecond=0)
     c, pid = _refresh_client(start, None)
     collect_refreshes(db, c)
-    run = db.get(RefreshRun, f"{pid}:42")
+    run = db.get(RefreshRun, ("default", f"{pid}:42"))
     assert run.details == ""
     # в базе время сервера без пояса (тут UTC+3) и без совпадения id — сопоставляем по времени
     rows = [{"SubscriptionID": pid.upper(), "SubscriptionHistoryID": 999,

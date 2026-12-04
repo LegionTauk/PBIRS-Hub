@@ -1,4 +1,6 @@
 import { tr } from "../i18n";
+import { ServerTag } from "../ServerTag";
+import { reportLink, withServer } from "../servers";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { fmtDate, fmtMs } from "../api";
@@ -90,7 +92,7 @@ export default function Reports() {
         <h1>{tr("Отчёты")}</h1>
         <div className="row wrap">
           <PeriodPicker {...{ days, setDays, from, setFrom, to, setTo }} />
-          <a className="button" href={query.replace("/api/reports?", "/api/export/reports.xlsx?") + `&tz=${TZ}`}>{tr("Выгрузить в Excel")}</a>
+          <a className="button" href={withServer(query.replace("/api/reports?", "/api/export/reports.xlsx?") + `&tz=${TZ}`)}>{tr("Выгрузить в Excel")}</a>
         </div>
       </div>
       <div className="card filters row wrap">
@@ -142,12 +144,12 @@ export default function Reports() {
             </thead>
             <tbody>
               {rows.map((r: any) => (
-                <tr key={r.path}>
-                  <td className="nowrap"><Link to={`/reports/detail?path=${encodeURIComponent(r.path)}&${periodQuery(days, from, to)}`}>{r.path}</Link>
+                <tr key={r.server + "|" + r.path}>
+                  <td className="nowrap"><ServerTag id={r.server} /><Link to={reportLink(r.path, r.server, periodQuery(days, from, to))}>{r.path}</Link>
                     {!r.in_catalog && <span className="muted small" title={tr("Есть в журнале выполнений, но нет в загруженном каталоге")}> {tr("· нет в каталоге")}</span>}</td>
                   <td>
                     {r.issues?.length ? (
-                      <Link to={`/reports/detail?path=${encodeURIComponent(r.path)}&${periodQuery(days, from, to)}&tab=analysis`}
+                      <Link to={reportLink(r.path, r.server, `${periodQuery(days, from, to)}&tab=analysis`)}
                         className={`badge ${r.issues[0].priority}`} title={r.issues.map((x: any) => x.title).join("\n")}>
                         {r.issues.length > 1 ? `${r.issues.length} · ` : ""}{r.issues[0].title.length > 30 ? r.issues[0].title.slice(0, 28) + "…" : r.issues[0].title}
                       </Link>

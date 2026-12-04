@@ -11,7 +11,7 @@ export default function RefreshRunDetails({ run }: { run: any }) {
 
   const load = (open: boolean) => {
     if (!open || log || !run.id) return;
-    api(`/api/refreshes/log?id=${encodeURIComponent(run.id)}`)
+    api(`/api/refreshes/log?id=${encodeURIComponent(run.id)}&server=${encodeURIComponent(run.server || "default")}`)
       .then(setLog)
       .catch((e) => setError(String(e.message || e)));
   };

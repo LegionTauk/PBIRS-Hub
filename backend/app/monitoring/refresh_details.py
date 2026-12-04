@@ -40,16 +40,17 @@ def history_details(h: dict) -> str:
     return ""
 
 
-_retried: set[str] = set()
+_retried: set[tuple[str, str]] = set()
 
 
-def needs_details(db: Session, plan_id: str, plan_ok: bool) -> bool:
+def needs_details(db: Session, plan_id: str, plan_ok: bool, server: str = "default") -> bool:
     """Перечитать историю плана один раз за работу процесса, если у упавшего запуска ещё нет подробностей
     (запуски, собранные до появления поля details)."""
-    if plan_ok or plan_id in _retried:
+    if plan_ok or (server, plan_id) in _retried:
         return False
-    _retried.add(plan_id)
-    return db.scalar(select(RefreshRun.id).where(RefreshRun.plan_id == plan_id, RefreshRun.ok.is_(False),
+    _retried.add((server, plan_id))
+    return db.scalar(select(RefreshRun.id).where(RefreshRun.server == server, RefreshRun.plan_id == plan_id,
+                                                 RefreshRun.ok.is_(False),
                                                  RefreshRun.details == "").limit(1)) is not None
 
 
@@ -89,7 +90,6 @@ def diagnose_run(message: str, details: str) -> dict | None:
 
 
 # ------------------------------------------------------------------ подробности из базы каталога
-_sql_backoff_until = 0.0
 SQL_HISTORY = """
 SELECT TOP (500) *
 FROM dbo.SubscriptionHistory
@@ -98,28 +98,32 @@ ORDER BY StartTime DESC
 """
 
 
-def fill_from_catalog(db: Session, fetch=None, days: int = 14) -> dict:
+_sql_backoff: dict[str, float] = {}
+
+
+def fill_from_catalog(db: Session, fetch=None, days: int = 14, server: str = "default", dsn: str | None = None) -> dict:
     """Дописать подробности упавших обновлений из dbo.SubscriptionHistory, если REST их не отдал.
 
     Ничего не делает, если строка подключения к ReportServer не задана; нет прав — возвращает подсказку."""
     from ..config import get_settings
 
-    global _sql_backoff_until
-    if fetch is None and (not get_settings().pbirs_sql_dsn or time.monotonic() < _sql_backoff_until):
+    if fetch is None and (not (dsn or (get_settings().pbirs_sql_dsn if server == "default" else ""))
+                          or time.monotonic() < _sql_backoff.get(server, 0.0)):
         return {"filled": 0}
     since = datetime.now(UTC) - timedelta(days=days)
-    runs = list(db.scalars(select(RefreshRun).where(RefreshRun.ok.is_(False), RefreshRun.details == "",
+    runs = list(db.scalars(select(RefreshRun).where(RefreshRun.server == server, RefreshRun.ok.is_(False),
+                                                    RefreshRun.details == "",
                                                     RefreshRun.start_time >= since).limit(500)))
     if not runs:
         return {"filled": 0}
     plan_ids = sorted({r.plan_id for r in runs})[:100]
     try:
-        rows = (fetch or _fetch_history)(plan_ids, since)
+        rows = fetch(plan_ids, since) if fetch else _fetch_history(plan_ids, since, dsn)
     except Exception as e:  # noqa: BLE001
         from ..pbirs import catalogdb
 
         log.info("SubscriptionHistory unavailable: %s", e)
-        _sql_backoff_until = time.monotonic() + 3600  # не стучимся в недоступную базу каждый цикл
+        _sql_backoff[server] = time.monotonic() + 3600  # не стучимся в недоступную базу каждый цикл
         return {"filled": 0, "error": catalogdb.explain(e)}
     filled = 0
     by_plan: dict[str, list[RefreshRun]] = {}
@@ -164,11 +168,11 @@ def _closest(runs: list[RefreshRun], start) -> RefreshRun | None:
     return best
 
 
-def _fetch_history(plan_ids: list[str], since: datetime) -> list[dict]:
+def _fetch_history(plan_ids: list[str], since: datetime, dsn: str | None = None) -> list[dict]:
     from ..pbirs import catalogdb
 
     sql = SQL_HISTORY.format(ids=", ".join("?" for _ in plan_ids))
-    with catalogdb.connect() as conn:
+    with catalogdb.connect(dsn) as conn:
         cur = conn.cursor()
         cur.execute(sql, *plan_ids, since.replace(tzinfo=None))
         cols = [c[0] for c in cur.description]
@@ -193,4 +197,5 @@ def run_logs(db: Session, run: RefreshRun, include_unlinked: bool, pad_s: int = 
                               or_(*[LogEvent.source.ilike(f"{s}%") for s in _REFRESH_SOURCES])))
     if not conds:
         return []
-    return list(db.scalars(select(LogEvent).where(or_(*conds)).order_by(LogEvent.ts).limit(limit)))
+    return list(db.scalars(select(LogEvent).where(LogEvent.server == run.server, or_(*conds))
+                           .order_by(LogEvent.ts).limit(limit)))

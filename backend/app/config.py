@@ -101,6 +101,7 @@ class Settings(BaseSettings):
 
     # --- PBIRS ---
     pbirs_enabled: bool = False  # сборщики включаются, когда подключение настроено
+    pbirs_server_name: str = "PBIRS"  # как основной сервер называется в интерфейсе, если серверов несколько
     pbirs_url: str = "https://pbirs.corp.local"  # без /reports
     pbirs_auth: Literal["kerberos", "ntlm", "none"] = "kerberos"
     pbirs_username: str = ""  # для ntlm: CORP\\svc-pbirs-hub

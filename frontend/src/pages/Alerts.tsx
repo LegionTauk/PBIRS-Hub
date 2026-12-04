@@ -1,4 +1,5 @@
 import { tr } from "../i18n";
+import { ServerTag } from "../ServerTag";
 import { useState } from "react";
 import { fmtDate } from "../api";
 import { useApi } from "../hooks";
@@ -26,7 +27,7 @@ export default function Alerts() {
               {data.items.map((a: any) => (
                 <tr key={a.id} className={a.resolved ? "muted" : ""}>
                   <td><span className={`pill ${a.severity === "critical" ? "bad" : "warn"}`}>{a.severity}</span></td>
-                  <td>{KINDS[a.kind] || a.kind}</td><td>{a.path || tr("сервер")}</td><td className="wrap-text">{a.message}</td>
+                  <td>{KINDS[a.kind] || a.kind}</td><td><ServerTag id={a.server} />{a.path || tr("сервер")}</td><td className="wrap-text">{a.message}</td>
                   <td>{fmtDate(a.first_at)}</td><td>{fmtDate(a.last_at)}</td>
                 </tr>
               ))}

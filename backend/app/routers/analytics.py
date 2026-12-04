@@ -17,7 +17,8 @@ from ..db import get_db
 from ..models import Execution
 from ..monitoring import logs, recommend
 from ..monitoring.analysis import OK_STATUS, STATUS, classify
-from ..pbirs.visibility import filter_column, visible_paths
+from ..pbirs import servers as srv
+from ..pbirs.visibility import filter_column, restrict, visible_paths
 from .. import i18n, llm
 from . import monitoring
 
@@ -31,9 +32,11 @@ def _period(days: int, date_from: date | None, date_to: date | None, hours: int 
 
 
 def _exec_query(db: Session, p: Principal, since, until, errors_only=False, user="", path="", folder="",
-                status="", category="", report=""):
+                status="", category="", report="", server=""):
+    if report and not server:  # отчёт определяется парой (сервер, путь)
+        server = srv.DEFAULT
     q = filter_column(select(Execution).where(Execution.time_start >= since, Execution.time_start < until),
-                      Execution.item_path, visible_paths(db, p))
+                      Execution.item_path, restrict(visible_paths(db, p), server))
     if errors_only:
         q = q.where(Execution.status != OK_STATUS)
     if user:
@@ -61,11 +64,11 @@ class Filters:
     def __init__(self, days: int = Query(7, ge=1, le=366), date_from: date | None = None, date_to: date | None = None,
                  hours: int | None = Query(None, ge=1, le=24 * 366), errors_only: bool = False, user: str = "",
                  path: str = "", folder: str = "", status: str = "", category: str = "", tz: str = "",
-                 report: str = ""):
+                 report: str = "", server: str = Query("", max_length=32)):
         self.tz = tz
         self.since, self.until = _period(days, date_from, date_to, hours)
         self.kw = {"errors_only": errors_only, "user": user, "path": path, "folder": folder, "status": status,
-                   "category": category, "report": report}
+                   "category": category, "report": report, "server": server}
 
 
 @router.get("/executions")
@@ -83,26 +86,28 @@ def executions(f: Filters = Depends(), limit: int = Query(500, ge=1, le=5000), p
 
 @router.get("/insights")
 def insights(days: int = Query(30, ge=1, le=366), date_from: date | None = None, date_to: date | None = None,
-             p: Principal = Depends(require_access), db: Session = Depends(get_db)):
+             server: str = monitoring.SERVER_Q, p: Principal = Depends(require_access), db: Session = Depends(get_db)):
     since, until = monitoring._period(days, date_from, date_to)
-    res = recommend.build(db, visible_paths(db, p), since, until)
+    res = recommend.build(db, restrict(visible_paths(db, p), server), since, until)
     return {"from": monitoring._dt(since), "to": monitoring._dt(until), **res}
 
 
 @router.get("/reports/logs")
 def report_logs(path: str, days: int = Query(7, ge=1, le=366), date_from: date | None = None,
                 date_to: date | None = None, level: str = "", cause: str = "", q: str = "",
-                limit: int = Query(300, ge=1, le=2000), p: Principal = Depends(require_access),
-                db: Session = Depends(get_db)):
+                limit: int = Query(300, ge=1, le=2000), server: str = srv.DEFAULT,
+                p: Principal = Depends(require_access), db: Session = Depends(get_db)):
     """Журналы PBIRS по отчёту с анализом: что случилось, почему и что сделать."""
-    monitoring._check_path(db, p, path)
+    server = server or srv.DEFAULT
+    monitoring._check_path(db, p, path, server)
     since, until = monitoring._period(days, date_from, date_to)
     err_times = list(db.scalars(select(Execution.time_start).where(
-        Execution.item_path == path, Execution.time_start >= since, Execution.time_start < until,
+        Execution.server == server, Execution.item_path == path, Execution.time_start >= since, Execution.time_start < until,
         Execution.status != OK_STATUS).order_by(Execution.time_start.desc()).limit(500)))
-    events = logs.report_logs(db, path, since, until, err_times, include_unlinked=p.sees_everything, limit=5000)
-    msgs = monitoring.failed_refresh_texts(db, path, since, until)
-    analysis = logs.analyze(events, path, logs.agent_status(db), msgs)
+    events = logs.report_logs(db, path, since, until, err_times, include_unlinked=p.sees_everything, limit=5000,
+                              server=server)
+    msgs = monitoring.failed_refresh_texts(db, path, since, until, server=server)
+    analysis = logs.analyze(events, path, logs.agent_status(db, server), msgs)
     shown = [e for e in events if (not level or e.level == level) and (not cause or e.cause == cause)
              and (not q or q.lower() in e.message.lower())]
     return {"from": monitoring._dt(since), "to": monitoring._dt(until), "analysis": analysis,
@@ -161,9 +166,10 @@ def export_executions(f: Filters = Depends(), p: Principal = Depends(require_acc
                          classify(s)["meaning"], classify(s)["advice"]]
                         for s, v in sorted(per_status.items(), key=lambda kv: -kv[1]["n"])]))
     if f.kw["report"]:
-        monitoring._check_path(db, p, f.kw["report"])
+        rsrv = f.kw["server"] or srv.DEFAULT
+        monitoring._check_path(db, p, f.kw["report"], rsrv)
         d = monitoring.report_detail(path=f.kw["report"], days=7, date_from=f.since.date(),
-                                     date_to=(f.until - timedelta(seconds=1)).date(), p=p, db=db)
+                                     date_to=(f.until - timedelta(seconds=1)).date(), server=rsrv, p=p, db=db)
         sheets.insert(0, ("Анализ", ["Раздел", "Вывод", "Что сделать"],
                           [["Вывод", x["text"], ""] for x in d["analytics"]["insights"]]
                           + [["Журналы", x["text"], ""] for x in d["diagnosis"]["conclusion"]]
@@ -171,7 +177,7 @@ def export_executions(f: Filters = Depends(), p: Principal = Depends(require_acc
                              for r in d["recommendations"]]))
         events = logs.report_logs(db, f.kw["report"], f.since, f.until,
                                   [_naive(r["start"]) for r in d["executions"] if r["status"] != OK_STATUS],
-                                  include_unlinked=p.sees_everything, limit=50000)
+                                  include_unlinked=p.sees_everything, limit=50000, server=rsrv)
         sheets.append(("Журналы PBIRS", ["Время (UTC)", "Уровень", "Сервер", "Журнал", "Причина", "Что сделать",
                                          "Сообщение"],
                        [[e.ts, e.level, e.host, e.source,
@@ -185,17 +191,20 @@ def export_executions(f: Filters = Depends(), p: Principal = Depends(require_acc
 def export_reports(days: int = Query(7, ge=1, le=366), date_from: date | None = None, date_to: date | None = None,
                    q: str = "", type: str = "", folder: str = "", errors_only: bool = False,
                    slow_ms: int = Query(0, ge=0), used: str = Query("", pattern="^(|used|unused)$"), tz: str = "",
-                   p: Principal = Depends(require_access), db: Session = Depends(get_db)):
+                   server: str = monitoring.SERVER_Q, p: Principal = Depends(require_access),
+                   db: Session = Depends(get_db)):
     data = monitoring.reports(days=days, date_from=date_from, date_to=date_to, q=q, type=type, folder=folder,
-                              errors_only=errors_only, slow_ms=slow_ms, min_views=0, used=used, p=p, db=db)
-    rows = [[r["path"], r["type"], r["views"], r["users"], _s(r["avg_ms"]) or None, _s(r["min_ms"]) or None,
+                              errors_only=errors_only, slow_ms=slow_ms, min_views=0, used=used, server=server, p=p,
+                              db=db)
+    multi = len({r["server"] for r in data["items"]}) > 1
+    rows = [([r["server_name"]] if multi else []) + [r["path"], r["type"], r["views"], r["users"], _s(r["avg_ms"]) or None, _s(r["min_ms"]) or None,
              _s(r["max_ms"]) or None, r["errors"], r["error_rate"],
              r["top_error"]["category_label"] + " (" + r["top_error"]["status"] + ")" if r["top_error"] else "",
              r["top_error"]["advice"] if r["top_error"] else "",
              ("OK" if r["refresh"]["ok"] else "Ошибка: " + (r["refresh"]["status"] or "")) if r["refresh"] else "",
              _naive(r["last_view"])] for r in data["items"]]
     audit(db, p.username, "export.reports", rows=len(rows))
-    return _xlsx("reports", xlsx.build([("Отчёты", ["Отчёт", "Тип", "Просмотров", "Пользователей", "Среднее, с",
+    return _xlsx("reports", xlsx.build([("Отчёты", (["Сервер"] if multi else []) + ["Отчёт", "Тип", "Просмотров", "Пользователей", "Среднее, с",
                                                    "Мин., с", "Макс., с", "Ошибок", "% ошибок", "Частая ошибка",
                                                    "Что делать", "Обновление данных", "Последний просмотр (UTC)"],
                                          rows)], tz))
@@ -206,9 +215,12 @@ PRIO = {"high": "Высокий", "medium": "Средний", "low": "Низки
 
 @router.get("/export/insights.xlsx")
 def export_insights(days: int = Query(30, ge=1, le=366), date_from: date | None = None, date_to: date | None = None,
-                    p: Principal = Depends(require_access), db: Session = Depends(get_db)):
-    data = insights(days=days, date_from=date_from, date_to=date_to, p=p, db=db)
-    rows = [[PRIO[r["priority"]], r["path"], r["title"], r["detail"], r["action"]] for r in data["recommendations"]]
+                    server: str = monitoring.SERVER_Q, p: Principal = Depends(require_access),
+                    db: Session = Depends(get_db)):
+    data = insights(days=days, date_from=date_from, date_to=date_to, server=server, p=p, db=db)
+    names = srv.names(db)
+    rows = [[PRIO[r["priority"]], r["path"] if r["server"] == srv.DEFAULT else f"{names.get(r['server'], r['server'])}: {r['path']}",
+             r["title"], r["detail"], r["action"]] for r in data["recommendations"]]
     audit(db, p.username, "export.insights", rows=len(rows))
     return _xlsx("recommendations", xlsx.build([("Рекомендации", ["Важность", "Отчёт", "Проблема", "Подробности",
                                                                  "Что сделать"], rows)]))
@@ -217,6 +229,7 @@ def export_insights(days: int = Query(30, ge=1, le=366), date_from: date | None 
 # ------------------------------------------------------------------ разбор через LLM
 class ExplainIn(BaseModel):
     path: str
+    server: str = srv.DEFAULT
     days: int = 7
     date_from: date | None = None
     date_to: date | None = None
@@ -226,7 +239,7 @@ class ExplainIn(BaseModel):
 def explain(body: ExplainIn, p: Principal = Depends(require_access), db: Session = Depends(get_db)):
     """Вывод по ошибкам отчёта от LLM хаба: статистика, разбор по правилам и строки журналов PBIRS."""
     d = monitoring.report_detail(path=body.path, days=body.days, date_from=body.date_from, date_to=body.date_to,
-                                 p=p, db=db)
+                                 server=body.server or srv.DEFAULT, p=p, db=db)
     a = d["analytics"]
     facts = {
         "отчёт": body.path, "период": [d["from"], d["to"]], "просмотров": a["views"],

@@ -29,20 +29,21 @@ def _fmt_s(ms: float) -> str:
     return f"{ms / 1000:.1f} с"
 
 
-def build(db: Session, vis: set[str] | None, since: datetime, until: datetime) -> dict:
+def build(db: Session, vis, since: datetime, until: datetime) -> dict:
+    """vis — видимость (Visible, None — всё). Рекомендации привязаны к паре (сервер, путь)."""
     span = until - since
     prev_since = since - span
     rows = db.execute(filter_column(select(
-        Execution.item_path, Execution.execution_id, Execution.status, Execution.duration_ms, Execution.time_data_ms,
+        Execution.server, Execution.item_path, Execution.execution_id, Execution.status, Execution.duration_ms, Execution.time_data_ms,
         Execution.time_processing_ms, Execution.time_rendering_ms, Execution.user_name, Execution.time_start)
         .where(Execution.time_start >= since, Execution.time_start < until), Execution.item_path, vis)
         .limit(500_000)).all()
 
-    per: dict[str, dict] = defaultdict(lambda: {"views": set(), "err_views": set(), "ok": [], "phases": [0, 0, 0],
+    per: dict[tuple[str, str], dict] = defaultdict(lambda: {"views": set(), "err_views": set(), "ok": [], "phases": [0, 0, 0],
                                                 "status": Counter(), "err_users": Counter(), "users": set()})
     hours: Counter[int] = Counter()
-    for path, eid, status, dur, d, pr, rn, user, ts in rows:
-        r = per[path]
+    for sid, path, eid, status, dur, d, pr, rn, user, ts in rows:
+        r = per[(sid, path)]
         r["views"].add(eid)
         r["users"].add(user)
         hours[ts.hour] += 1
@@ -57,19 +58,20 @@ def build(db: Session, vis: set[str] | None, since: datetime, until: datetime) -
             r["err_users"][user] += 1
 
     ok_dur = case((Execution.status == OK_STATUS, Execution.duration_ms), else_=None)
-    prev = {p: (int(v or 0), int(e or 0), float(a or 0)) for p, v, e, a in db.execute(filter_column(select(
-        Execution.item_path, func.count(func.distinct(Execution.execution_id)),
+    prev = {(sid, p): (int(v or 0), int(e or 0), float(a or 0)) for sid, p, v, e, a in db.execute(filter_column(select(
+        Execution.server, Execution.item_path, func.count(func.distinct(Execution.execution_id)),
         func.count(func.distinct(case((Execution.status != OK_STATUS, Execution.execution_id), else_=None))),
         func.avg(ok_dur)).where(Execution.time_start >= prev_since, Execution.time_start < since)
-        .group_by(Execution.item_path), Execution.item_path, vis)).all()}
+        .group_by(Execution.server, Execution.item_path), Execution.item_path, vis)).all()}
 
     recs: list[dict] = []
 
-    def add(priority, kind, path, title, detail, action, **metrics):
-        recs.append({"priority": priority, "kind": kind, "path": path, "title": title, "detail": detail,
-                     "action": action, "metrics": metrics})
+    def add(priority, kind, key, title, detail, action, **metrics):
+        sid, path = key
+        recs.append({"priority": priority, "kind": kind, "server": sid, "path": path, "title": title,
+                     "detail": detail, "action": action, "metrics": metrics})
 
-    total_load: list[tuple[float, str]] = []
+    total_load: list[tuple[float, tuple[str, str]]] = []
     for path, r in per.items():
         views = len(r["views"])
         errs = len(r["err_views"])
@@ -120,7 +122,8 @@ def build(db: Session, vis: set[str] | None, since: datetime, until: datetime) -
 
     # Обновления данных и подписки
     for pl in db.scalars(filter_column(select(RefreshPlan).where(RefreshPlan.ok.is_(False)), RefreshPlan.item_path, vis)):
-        run = db.scalar(select(RefreshRun).where(RefreshRun.plan_id == pl.id, RefreshRun.ok.is_(False))
+        run = db.scalar(select(RefreshRun).where(RefreshRun.server == pl.server, RefreshRun.plan_id == pl.id,
+                                                 RefreshRun.ok.is_(False))
                         .order_by(RefreshRun.start_time.desc()).limit(1))
         msg = (run.message if run else "") or pl.last_status
         details = run.details if run else ""
@@ -129,7 +132,7 @@ def build(db: Session, vis: set[str] | None, since: datetime, until: datetime) -
         detail = (d["cause"] + " " if d else "") + f"Последний статус: {short(msg, 300)}"
         if root:
             detail = " ".join([detail, f"Первая ошибка: {short(root, 500)}"])
-        add("high", "refresh", pl.item_path, "Не обновляются данные", detail,
+        add("high", "refresh", (pl.server, pl.item_path), "Не обновляются данные", detail,
             d["advice"] if d else ("Разберите первую ошибку из полного текста: остальные строки обычно её последствия."
                                    if root else "Откройте план обновления в PBIRS и посмотрите полный текст ошибки."),
             last_run=pl.last_run.isoformat() if pl.last_run else None, details=details[:4000],
@@ -138,20 +141,21 @@ def build(db: Session, vis: set[str] | None, since: datetime, until: datetime) -
                                                                  Subscription.active.is_(True)),
                                       Subscription.item_path, vis)):
         d = diagnose_text(s.last_status)
-        add("medium", "subscription", s.item_path, f"Подписка не доставлена: {s.description or s.owner}",
+        add("medium", "subscription", (s.server, s.item_path), f"Подписка не доставлена: {s.description or s.owner}",
             (d["cause"] + " " if d else "") + short(s.last_status, 300),
             d["advice"] if d else "Проверьте получателей, параметры и источник данных подписки.")
 
     # Неиспользуемые отчёты
     unused_since = until - max(span, timedelta(days=30))
-    last_view = dict(db.execute(filter_column(select(Execution.item_path, func.max(Execution.time_start))
-                                              .group_by(Execution.item_path), Execution.item_path, vis)).all())
+    last_view = {(sid, p): t for sid, p, t in db.execute(filter_column(
+        select(Execution.server, Execution.item_path, func.max(Execution.time_start))
+        .group_by(Execution.server, Execution.item_path), Execution.item_path, vis)).all()}
     unused = []
     for it in db.scalars(filter_column(select(CatalogItem).where(CatalogItem.type.in_(REPORT_TYPES)),
                                        CatalogItem.path, vis)):
-        lv = last_view.get(it.path)
+        lv = last_view.get((it.server, it.path))
         if (lv is None or _aware(lv) < unused_since) and (it.modified_at is None or _aware(it.modified_at) < unused_since):
-            unused.append((it.path, lv))
+            unused.append(((it.server, it.path), lv))
     for path, lv in unused[:200]:
         add("low", "unused", path, "Не открывали ни разу за время наблюдения" if lv is None
             else f"Не открывали с {lv:%d.%m.%Y}",
@@ -169,7 +173,7 @@ def build(db: Session, vis: set[str] | None, since: datetime, until: datetime) -
                 "Для paginated‑отчёта включите кэш или снимки; для Power BI — проверьте модель на лишние данные и "
                 "тяжёлые меры.")
 
-    recs.sort(key=lambda r: (PRIORITY[r["priority"]], r["kind"], r["path"]))
+    recs.sort(key=lambda r: (PRIORITY[r["priority"]], r["kind"], r["path"], r["server"]))
     peak = [{"hour": h, "runs": n} for h, n in sorted(hours.items())]
     all_views = sum(len(r["views"]) for r in per.values())
     all_errs = sum(len(r["err_views"]) for r in per.values())

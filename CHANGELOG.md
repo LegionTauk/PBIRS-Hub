@@ -2,8 +2,22 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.9.0 (unreleased)
 
+* **Several PBIRS servers in one hub.** Add servers on the new Servers page (address, Kerberos or NTLM,
+  ReportServer connection string, with "Test" on unsaved values). Each server gets a health card: views, error
+  rate, failed refreshes and subscriptions, alerts, probes, availability, agent and collector status.
+* A server picker in the menu narrows every page and Excel export to one server; "All servers" shows them
+  together with a server tag next to each report.
+* Every monitoring row has a `server` column. Reports, permissions, refreshes, subscriptions, logs and alerts are
+  keyed by server and path, so the same path on two servers stays separate. Analysts see a report only with
+  rights on it in that server's PBIRS.
+* Agent tokens are bound to a server. Alerts name the server in emails and webhooks.
+* The worker collects from each enabled server with its own state and ExecutionLog3 cursor.
+* Upgrade is automatic: existing data belongs to the main server (`default`); on PostgreSQL the catalog,
+  refresh and subscription primary keys are rebuilt to include the server.
+* Demo data includes a second server ("Branch office").
+* See [docs/MULTI_SERVER.md](docs/MULTI_SERVER.md).
 * Data refresh: the hub now keeps the full error text that PBIRS shows under "Show error details" (SessionID and
   the engine errors `[0] … [N]`). It reads the `Details` field of the refresh plan history (REST API) and, if that
   is empty, `dbo.SubscriptionHistory` in the ReportServer database (optional `GRANT SELECT`, added to the SQL
