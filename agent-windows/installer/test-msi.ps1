@@ -5,6 +5,8 @@ param(
     [Parameter(Mandatory)] [string] $UpgradeMsi
 )
 $ErrorActionPreference = "Stop"
+$Msi = (Resolve-Path $Msi).Path
+$UpgradeMsi = (Resolve-Path $UpgradeMsi).Path
 $token = "huba_ci_secret_" + [guid]::NewGuid().ToString("N")
 $hub = "https://pbirs-hub.invalid"
 $config = Join-Path $env:ProgramData "PbirsHubAgent\agent.json"
