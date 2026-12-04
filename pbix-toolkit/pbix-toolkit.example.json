@@ -1,5 +1,5 @@
 {
-  // Рекомендуется LLM-шлюз хаба: ключ провайдера остаётся на сервере, запросы в аудите.
+  // Recommended: the hub LLM gateway. The provider key stays on the server and requests are audited.
   "Llm": {
     "BaseUrl": "https://pbirs-hub.corp.local/llm/v1",
     "ApiKey": "hubp_...",

@@ -1,64 +1,68 @@
 # pbix-toolkit
 
-Подключает LLM к модели, открытой в **Power BI Desktop** (версия для Report Server и обычная): чтение модели,
-DAX‑запросы, замер скорости, размер столбцов (VertiPaq), проверка по лучшим практикам, чтение визуалов из
-файла и (по флагу) правка мер.
+**English** · [Русский](README.ru.md)
 
-Работает только на Windows, только с `localhost`. Desktop при открытии файла запускает локальный движок
-Analysis Services на случайном порту, инструмент находит его сам (как DAX Studio и Tabular Editor).
+Connects an LLM to the model open in **Power BI Desktop** (the Report Server edition and the regular one): read the
+model, run DAX queries, time them, see column sizes (VertiPaq), check best practices, read visuals from the file,
+and (with a flag) edit measures.
 
-## Сборка
+Windows only, `localhost` only. When Desktop opens a file it starts a local Analysis Services engine on a random
+port; the tool finds it by itself, the same way DAX Studio and Tabular Editor do.
+
+## Build
 
 ```powershell
 cd src
 dotnet publish -c Release -o ..\publish
 ```
 
-Нужен .NET 10 SDK. Получается один самодостаточный `pbix-toolkit.exe` (на ПК аналитика .NET ставить не нужно).
+Needs the .NET 10 SDK. The result is a single self-contained `pbix-toolkit.exe`; .NET does not need to be installed
+on the analyst's PC.
 
-## Настройка
+## Configuration
 
-Скопируйте `pbix-toolkit.example.json` в `pbix-toolkit.json` рядом с exe или в `%APPDATA%\pbix-toolkit\`.
-Готовый файл можно скопировать в хабе на странице «Набор для .pbix», там же создаётся личный токен.
+Copy `pbix-toolkit.example.json` to `pbix-toolkit.json` next to the exe or into `%APPDATA%\pbix-toolkit\`. You can
+also copy a ready-made file from the hub's **.pbix toolkit** page, where you create a personal token.
 
-Подходит любой OpenAI‑совместимый API: LLM‑шлюз хаба (рекомендуется), vLLM, Ollama, LM Studio, LiteLLM,
-облачный провайдер. Модель должна поддерживать вызов инструментов (tools / function calling).
+Any OpenAI-compatible API works: the hub LLM gateway (recommended), vLLM, Ollama, LM Studio, LiteLLM, or a cloud
+provider. The model must support tool calling (function calling).
 
-Переменные окружения `PBIX_TOOLKIT_LLM_URL`, `PBIX_TOOLKIT_LLM_KEY`, `PBIX_TOOLKIT_LLM_MODEL` сильнее файла.
+The environment variables `PBIX_TOOLKIT_LLM_URL`, `PBIX_TOOLKIT_LLM_KEY` and `PBIX_TOOLKIT_LLM_MODEL` override the
+file.
 
-## Команды
+## Commands
 
-| Команда | Что делает |
+| Command | What it does |
 |---|---|
-| `pbix-toolkit list` | Открытые файлы, порты, версия Desktop |
-| `pbix-toolkit chat` | Чат с LLM в консоли, LLM сама вызывает инструменты |
-| `pbix-toolkit mcp` | MCP‑сервер (stdio) для Claude Desktop, VS Code, Cursor и других клиентов |
-| `pbix-toolkit check` | Проверка модели по лучшим практикам, JSON |
-| `pbix-toolkit tools` | Какие инструменты получит LLM при текущих флагах |
+| `pbix-toolkit list` | Open files, ports, Desktop version |
+| `pbix-toolkit chat` | A console chat with the LLM; the LLM calls the tools itself |
+| `pbix-toolkit mcp` | An MCP server (stdio) for Claude Desktop, VS Code, Cursor and other clients |
+| `pbix-toolkit check` | Best-practice check of the model, as JSON |
+| `pbix-toolkit tools` | Which tools the LLM gets with the current flags |
 
-Флаги: `--allow-write` (разрешить правку мер), `--metadata-only` (не отдавать LLM строки данных),
+Flags: `--allow-write` (allow editing measures), `--metadata-only` (never send data rows to the LLM),
 `--max-rows N`.
 
-## Инструменты
+## Tools
 
-| Инструмент | Что делает | Меняет модель |
+| Tool | What it does | Changes the model |
 |---|---|---|
-| `list_instances`, `connect` | Найти открытые файлы, выбрать нужный | нет |
-| `get_model_overview` | Таблицы, столбцы, меры с DAX, связи, роли, источники Power Query | нет |
-| `run_dax` | DAX‑запрос, первые N строк (выключен в `--metadata-only`) | нет |
-| `time_dax` | Холодный (с очисткой кэша) и тёплые запуски запроса | нет |
-| `validate_dax` | Проверка выражения меры без сохранения | нет |
-| `vertipaq_stats` | Размер таблиц и столбцов, кардинальность | нет |
-| `best_practice_check` | Двунаправленные связи, M:M, авто‑дата/время, Double, вычисляемые столбцы, IFERROR, FILTER по таблице, деление через `/`, форматы | нет |
-| `report_layout` | Страницы и визуалы из .pbix (классический Layout и PBIR): тип, заголовок, поля | нет |
-| `upsert_measure`, `delete_measure` | Создать, изменить, удалить меру. Перед изменением проверка DAX и резервная копия модели в `%LOCALAPPDATA%\pbix-toolkit\backups` | **да**, только с `--allow-write` |
+| `list_instances`, `connect` | Find open files and pick one | no |
+| `get_model_overview` | Tables, columns, measures with DAX, relationships, roles, Power Query sources | no |
+| `run_dax` | A DAX query, first N rows (disabled with `--metadata-only`) | no |
+| `time_dax` | A cold run (with a cleared cache) and warm runs of a query | no |
+| `validate_dax` | Validate a measure expression without saving | no |
+| `vertipaq_stats` | Table and column sizes, cardinality | no |
+| `best_practice_check` | Bidirectional relationships, many-to-many, auto date/time, Double, calculated columns, IFERROR, FILTER over a table, division with `/`, formats | no |
+| `report_layout` | Pages and visuals from the .pbix (classic Layout and PBIR): type, title, fields | no |
+| `upsert_measure`, `delete_measure` | Create, change or delete a measure. Before a change the DAX is validated and the model is backed up to `%LOCALAPPDATA%\pbix-toolkit\backups` | **yes**, only with `--allow-write` |
 
-Изменения мер сразу видны в открытом Desktop. **Сохраняете файл вы сами** (Ctrl+S).
+Measure changes show up in the open Desktop at once. **You save the file yourself** (Ctrl+S).
 
-Визуалы Desktop не позволяет менять извне, пока файл открыт. LLM видит, какие поля используют визуалы,
-и даёт конкретные инструкции, а нужные меры создаёт сама.
+Desktop does not allow changing visuals from outside while the file is open. The LLM sees which fields the visuals
+use and gives specific instructions, and creates the measures they need.
 
-## Подключение к MCP‑клиентам
+## Connecting MCP clients
 
 Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
 
@@ -70,7 +74,7 @@ Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
 }
 ```
 
-VS Code (`.vscode/mcp.json`) или Cursor:
+VS Code (`.vscode/mcp.json`) or Cursor:
 
 ```json
 {
@@ -80,17 +84,17 @@ VS Code (`.vscode/mcp.json`) или Cursor:
 }
 ```
 
-## Примеры запросов
+## Example prompts
 
-* «Найди меры, которые считаются дольше секунды на странице Продажи, и предложи, как ускорить.»
-* «Что раздувает модель? Предложи, какие столбцы убрать или изменить тип.»
-* «Сделай меры выручки YoY и YoY % с правильным форматом.»
-* «Проверь модель по лучшим практикам и объясни три самых важных замечания.»
-* «Какой визуал лучше для доли продаж по регионам и как его настроить?»
+* "Find measures that take more than a second on the Sales page and suggest how to speed them up."
+* "What bloats the model? Suggest which columns to remove or change the type of."
+* "Create Revenue YoY and YoY % measures with the right format."
+* "Check the model against best practices and explain the three most important findings."
+* "Which visual works best for sales share by region, and how should I set it up?"
 
-## Безопасность
+## Security
 
-* Только `localhost`, никаких входящих подключений.
-* По умолчанию только чтение. Правка — только мер, с проверкой и резервной копией.
-* `--metadata-only`: LLM получает только структуру модели, без строк данных.
-* Через LLM‑шлюз хаба ключ провайдера не попадает на ПК, а каждый запрос есть в аудите.
+* `localhost` only, no inbound connections.
+* Read-only by default. Only measures can be edited, with validation and a backup.
+* `--metadata-only`: the LLM gets only the model structure, no data rows.
+* Through the hub LLM gateway the provider key never reaches the PC, and every request is audited.

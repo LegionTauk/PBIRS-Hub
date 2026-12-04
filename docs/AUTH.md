@@ -1,177 +1,191 @@
-# PBIRS Hub — вход, каталог и админка «Вход и каталог»
+# PBIRS Hub: sign-in, catalog and the "Sign-in and catalog" admin section
 
-Документ для администратора хаба и для команд Keycloak и AD. Ограничения — в конце.
+**English** · [Русский](AUTH.ru.md)
 
-## 1. Первый вход и порядок настройки
+For hub administrators and for the Keycloak and AD teams. Limitations are listed at the end.
 
-1. `bash install.sh` создаёт `.env` (пароль БД, `HUB_SECRET_KEY`), собирает и запускает хаб и в конце
-   **один раз** печатает логин и временный пароль первого администратора. Пароль нигде не сохраняется:
-   ни в `.env`, ни в журналах, в базе — только хеш PBKDF2-SHA256 (600 000 итераций).
-2. Откройте `https://<хаб>/login?local=1` и войдите. Сессия не выдаётся, пока не задан свой пароль.
-   Новый пароль не может совпадать с временным: не короче 12 символов, 3 вида из 4, без логина внутри.
-3. Откроется **Настройки → Вход и каталог**. Порядок:
-   1. **Сертификаты УЦ** — корневой (и промежуточный) сертификат внутреннего УЦ, если Keycloak или
-      контроллеры домена на внутренних сертификатах.
-   2. **Active Directory** — контроллеры, сервисная учётка, базы поиска. «Проверить» (можно сразу с логином
-      и паролем сотрудника), сохранить, на «Обзоре» нажать «Синхронизировать сейчас».
-   3. **Keycloak** — раскройте «Что настроить в Keycloak», отдайте администраторам Keycloak JSON клиента или
-      текст. Получив секрет — заполните, «Проверить», включите.
-   4. **Группы и роли** — группа администраторов AD, аудиторы, требование MFA, именные администраторы.
-   5. **Фото сотрудников**, затем подключения хаба: PBIRS, SQL, оповещения, LLM.
-4. Войдите через Keycloak или паролем домена. Локальная учётка остаётся аварийным входом
-   (`/login?local=1`); её можно выключить — с защитой от потери доступа.
+## 1. First sign-in and setup order
 
-Логин локального администратора можно задать таким же, как в домене (`BOOTSTRAP_ADMIN_LOGIN` или новая учётка
-в админке). Тогда после синка AD это один и тот же сотрудник: те же выдачи доступа, то же фото.
+1. `bash install.sh` creates `.env` (database password, `HUB_SECRET_KEY`), builds and starts the hub, and at the
+   end prints the login and temporary password of the first administrator **once**. The password is not stored
+   anywhere: not in `.env`, not in logs; the database keeps only a PBKDF2-SHA256 hash (600,000 iterations).
+2. Open `https://<hub>/login?local=1` and sign in. No session is issued until you set your own password. The new
+   password must differ from the temporary one, be at least 12 characters, use 3 of 4 character classes, and not
+   contain the login.
+3. **Settings → Sign-in and catalog** opens. Recommended order:
+   1. **CA certificates**: the root (and intermediate) certificate of your internal CA, if Keycloak or the domain
+      controllers use internal certificates.
+   2. **Active Directory**: controllers, service account, search bases. Click **Check** (you can include an
+      employee's login and password), save, then click **Sync now** on the Overview.
+   3. **Keycloak**: expand **What to configure in Keycloak** and give the Keycloak admins the client JSON or the
+      instructions. When you get the client secret, fill it in, click **Check** and enable Keycloak.
+   4. **Groups and roles**: the AD admin group, auditors, the MFA requirement, named administrators.
+   5. **Employee photos**, then the hub connections: PBIRS, SQL, alerts, LLM.
+4. Sign in through Keycloak or with a domain password. The local account stays as emergency access
+   (`/login?local=1`). You can turn it off; the hub protects you from locking yourself out.
 
-## 2. Способы входа
+The local administrator login can be the same as the domain login (`BOOTSTRAP_ADMIN_LOGIN`, or a new account in
+the admin UI). After the AD sync they are then the same person: same access grants, same photo.
 
-| Способ | Когда | Детали |
+## 2. Sign-in methods
+
+| Method | When | Details |
 |---|---|---|
-| Keycloak (OIDC) | основной | Authorization Code + PKCE S256, confidential client, BFF: токены только на сервере (Redis), в браузере — HttpOnly-cookie. `state` одноразовый (10 мин), `nonce`, проверка подписи по JWKS (RS256/ES256/PS256), `iss`, `aud`, `exp`, допуск 30 с. Обновление токенов за 30 с до истечения; отказ Keycloak = конец сессии. Выход через `end_session_endpoint` с возвратом на `/auth/signout-callback`. |
-| Пароль домена (LDAP) | запасной | Только LDAPS или StartTLS, проверка сертификата и имени. Пустой пароль отклоняется до bind. Поиск сервисной учёткой, ровно одна учётка, отключённая — отказ. Живая перепроверка каждые 15 мин. Недоступность DC — 503 «Контроллер домена недоступен, войдите другим способом», в счётчик перебора не идёт. Вход паролем считается без MFA. |
-| Локальные учётки | первый вход, подрядчики, аварийный | Всегда администраторы хаба. PBKDF2-SHA256, «печать» (смена или удаление пароля завершает прежние сессии), выключение — сессии завершаются сразу. |
-| Личные токены `hubp_` и токены агентов `huba_` | роботы, набор .pbix | В БД только хеш; **права администратора по токену — никогда**. |
+| Keycloak (OIDC) | primary | Authorization Code + PKCE S256, confidential client, backend-for-frontend: tokens stay on the server (Redis), the browser gets an HttpOnly cookie. One-time `state` (10 min), `nonce`, signature check against JWKS (RS256/ES256/PS256), `iss`, `aud`, `exp`, 30 s leeway. Tokens are refreshed 30 s before expiry; if Keycloak refuses, the session ends. Sign-out goes through `end_session_endpoint` and returns to `/auth/signout-callback`. |
+| Domain password (LDAP) | fallback | LDAPS or StartTLS only, with certificate and host name checks. An empty password is rejected before bind. The service account looks the user up; exactly one account must match, and a disabled account is refused. The account is re-checked every 15 min. If no DC answers, the user gets 503 "Domain controller unavailable, sign in another way", which does not count as a failed attempt. Password sign-in counts as no MFA. |
+| Local accounts | first sign-in, contractors, emergency | Always hub administrators. PBKDF2-SHA256 and a security stamp: changing or removing the password ends earlier sessions; disabling the account ends sessions at once. |
+| Personal tokens `hubp_` and agent tokens `huba_` | automation, pbix toolkit | Only the hash is stored; **a token never grants admin rights**. |
 
-Одна форма на странице входа: логин с локальным паролем входит как локальный, остальные — через AD.
-Перебор: 5 неудач на логин (настраивается) и 20 на IP → блокировка 15 минут; сообщение всегда одно.
-Снять блокировку: **Локальные учётки → Защита от перебора**.
+The sign-in page has one form: a login with a local password signs in as a local account, everything else goes to
+AD. Brute force: 5 failures per login (configurable) and 20 per IP lock sign-in for 15 minutes; the message is
+always the same. To unlock: **Local accounts → Brute-force protection**.
 
-`/auth/login` сразу ведёт в Keycloak, если это включено, но сначала проверяет discovery: если Keycloak
-недоступен — страница входа с понятной ошибкой и другими способами, без петли редиректов.
+`/auth/login` goes straight to Keycloak when it is enabled, but checks discovery first. If Keycloak is down, the
+user sees the sign-in page with a clear error and the other methods, not a redirect loop.
 
-## 3. Зеркало AD и сопоставление
+## 3. AD mirror and account matching
 
-* Синк по расписанию (по умолчанию 15 минут) и кнопкой «Синхронизировать сейчас»: группы платформы (префикс
-  или свой фильтр) + **все группы, которые встречаются в правах PBIRS**, их транзитивные участники
-  (`LDAP_MATCHING_RULE_IN_CHAIN` или обход `member` для не-AD LDAP), по желанию — все включённые пользователи.
-  Одна транзакция, членство пересобирается целиком. Идентификатор сотрудника — `objectGUID`.
-* Пользователь Keycloak сопоставляется с AD по claim (`preferred_username`, `email`, `upn` или свой) ↔ атрибут
-  (`sAMAccountName`, `userPrincipalName`, `mail`, `objectGUID`). Две подходящие учётки = нет сопоставления.
-  Отключён в AD — отказ. Не найден — без групп, а при «Вход только при учётке в AD» — отказ.
-* Источник групп при входе через Keycloak: `ldap` (только зеркало, **рекомендуется** — нужен для прав PBIRS),
-  `token` (claim групп, путь `/A/B` → `B`, только с префиксом), `merge`. `local:*` из токена отбрасывается.
+* Sync runs on a schedule (every 15 minutes by default) and with **Sync now**. It covers platform groups (by
+  prefix or your own filter), **every group that appears in PBIRS permissions**, and their transitive members
+  (`LDAP_MATCHING_RULE_IN_CHAIN`, or walking `member` for non-AD LDAP), and optionally all enabled users. One
+  transaction; membership is rebuilt in full. The employee identifier is `objectGUID`.
+* A Keycloak user is matched to AD by a claim (`preferred_username`, `email`, `upn` or a custom one) against an
+  attribute (`sAMAccountName`, `userPrincipalName`, `mail`, `objectGUID`). Two matching accounts mean no match. A
+  user disabled in AD is refused. A user not found gets no groups, or is refused when **Sign-in only with an AD
+  account** is on.
+* Group source for Keycloak sign-in: `ldap` (mirror only, **recommended**, needed for PBIRS permissions), `token`
+  (the groups claim; a path `/A/B` becomes `B`; only groups with the prefix), or `merge`. `local:*` values from
+  the token are dropped.
 
-## 4. Роли
+## 4. Roles
 
-| Роль | Как назначается |
+| Role | How it is assigned |
 |---|---|
-| Администратор | локальная учётка хаба; группа AD администраторов (если не выключено «Администраторы по группе AD»); именной администратор |
-| Аудитор | группа AD аудиторов — вся админка и мониторинг только на чтение |
-| Аналитик | выдача доступа в «Администрирование»: сотруднику или группе AD, по желанию с ограничением по папкам |
+| Administrator | A local hub account; the AD admin group (unless **Administrators by AD group** is off); a named administrator |
+| Auditor | The AD auditor group: the whole admin UI and monitoring, read-only |
+| Analyst | An access grant in **Administration**: to an employee or an AD group, optionally limited to folders |
 
-Если включено «Администраторам из AD нужен MFA», а сотрудник вошёл без MFA — у него права обычного сотрудника и
-баннер «Войти с MFA» (повторный вход с `acr_values`). Случай пишется в аудит (`auth.admin_without_mfa`).
+If **AD administrators need MFA** is on and an administrator signed in without MFA, they get ordinary user
+rights and a **Sign in with MFA** banner (a new sign-in with `acr_values`). The event is audited
+(`auth.admin_without_mfa`).
 
-## 5. Сертификаты УЦ
+## 5. CA certificates
 
-* Один список для **всех** исходящих TLS хаба: Keycloak (discovery, JWKS, токены), LDAPS/StartTLS, PBIRS REST,
-  LLM-шлюз, SMTP, вебхук, загрузка фото.
-* Два источника: каталог `certs/` пакета (попадает в доверие контейнера при старте) и поле в админке
-  (вставка PEM или загрузка `.crt/.pem/.cer`, несколько файлов дописываются в конец). Файл DER — админка
-  подскажет `openssl x509 -inform der -in ca.cer -out ca.pem`.
-* Сохранить нельзя (400): нет `BEGIN CERTIFICATE`, вставлен закрытый ключ, PEM не разбирается,
-  больше 20 сертификатов или 200 КБ.
-* Админка показывает по каждому: кому выдан, кем, срок, УЦ ли он, отпечаток; пометки «истёк» и «истекает < 30 дней».
-* Проверка сервера: системное доверие + `certs/` + корни из админки. **Имя сервера проверяется всегда**;
-  «принять любой сертификат» не поддерживается. Изменение действует без перезапуска.
-* «Проверить» в разделах Keycloak, AD и «Сертификаты УЦ» применяет сертификаты **из формы** только на время
-  проверки.
+* One list for **all** outgoing TLS connections of the hub: Keycloak (discovery, JWKS, tokens), LDAPS/StartTLS,
+  PBIRS REST, the LLM, SMTP, the webhook, photo downloads.
+* Two sources: the package `certs/` folder (added to the container trust store at startup) and the admin UI field
+  (paste PEM or upload `.crt/.pem/.cer`; several files are appended). For a DER file the admin UI suggests
+  `openssl x509 -inform der -in ca.cer -out ca.pem`.
+* Saving is refused (400) when there is no `BEGIN CERTIFICATE`, a private key was pasted, the PEM does not
+  parse, or there are more than 20 certificates or 200 KB.
+* The admin UI shows for each certificate: subject, issuer, validity, whether it is a CA, fingerprint; and marks
+  "expired" and "expires in < 30 days".
+* Server verification uses the system trust store + `certs/` + roots from the admin UI. **The host name is always
+  verified**; "accept any certificate" is not supported. Changes apply without a restart.
+* **Check** in the Keycloak, AD and CA certificates sections uses the certificates **from the form**, only for the
+  duration of the check.
 
-## 6. Фото сотрудников
+## 6. Employee photos
 
-Источники по приоритету: Keycloak (claim `picture` из id-token, иначе userinfo: ссылка `https://`, `data:` или
-base64), затем AD (`thumbnailPhoto`, `jpegPhoto`). Фото из Keycloak синк AD не перезаписывает; если в Keycloak
-фото убрали — при следующем входе берётся AD; если нет и там — фото удаляется.
-Картинка принимается только по содержимому (JPEG/PNG/GIF/WebP), до 1 МБ; ссылка — только с разрешённых серверов
-(пусто = только сервер Keycloak), без перенаправлений, тайм-аут 10 с. Выдача `/api/photos/<id>` — только
-вошедшим, `ETag`/304, `CSP: default-src 'none'`; отключённым в AD не отдаётся.
+Sources by priority: Keycloak (the `picture` claim from the ID token, otherwise userinfo: an `https://` link,
+`data:` or base64), then AD (`thumbnailPhoto`, `jpegPhoto`). The AD sync does not overwrite a Keycloak photo. If
+the photo is removed in Keycloak, the AD one is used at the next sign-in; if AD has none either, the photo is
+deleted.
 
-## 7. Изменение настроек: журнал, защита, «четыре глаза»
+An image is accepted only by its content (JPEG/PNG/GIF/WebP), up to 1 MB. Links are allowed only from approved
+servers (empty means the Keycloak server only), without redirects, with a 10 s timeout. `/api/photos/<id>` is
+served only to signed-in users, with `ETag`/304 and `CSP: default-src 'none'`; photos of users disabled in AD are
+not served.
 
-* Значения из админки хранятся в БД поверх `.env`, секреты зашифрованы (Fernet, ключ из `HUB_SECRET_KEY`),
-  в браузер — только маска. Маска при сохранении = «не менять». Все процессы подхватывают изменение сразу
-  (версия в Redis; без Redis — перечитывание БД раз в 10 с).
-* Каждое изменение — с причиной (≥ 5 символов), в журнал пишется «было → стало» (секреты маской), кто, когда.
-  Любое применённое изменение можно откатить.
-* **Жёсткие ошибки (400)**: не включён ни один способ входа; `ldap://` без StartTLS; AD без контроллеров или базы;
-  Keycloak без issuer/client id; неверный PEM или закрытый ключ; значения вне диапазона (пароль < 8, порог
-  перебора < 3, …); в списке серверов фото схема или порт; ключи из `POLICY_LOCKED`.
-* **Предупреждения (409)** с кнопкой «Сохранить всё равно» (пишется `identity.forced`): не прошла проверка
-  включённого Keycloak или AD (при смене их настроек или сертификатов УЦ); вы выключаете способ, которым вошли;
-  вы не входите в новую группу администраторов; «только именные», а именных нет или вас среди них нет;
-  MFA требуется, а Keycloak выключен.
-* `FOUR_EYES=true` (или в админке): ослабление защиты (смена IdP, контроллеров, баз, фильтров, группы
-  администраторов, выключение StartTLS и «только с учёткой в AD», ослабление лимитов, новые серверы фото…)
-  становится заявкой; применяет **другой** администратор. Устаревшая заявка отменяется.
+## 7. Changing settings: change log, safeguards, four eyes
 
-## 8. Аварийный доступ (на сервере)
+* Values from the admin UI are stored in the database on top of `.env`. Secrets are encrypted (Fernet, key from
+  `HUB_SECRET_KEY`), and the browser only gets a mask; saving the mask means "keep the current value". All
+  processes pick up a change at once (a version in Redis; without Redis, the database is re-read every 10 s).
+* Every change needs a reason (at least 5 characters). The log records old → new values (secrets masked), who and
+  when. Any applied change can be rolled back.
+* **Hard errors (400)**: no sign-in method enabled; `ldap://` without StartTLS; AD without controllers or a
+  search base; Keycloak without an issuer or client id; an invalid PEM or a private key; values out of range
+  (password < 8, lockout threshold < 3, …); a scheme or port in the photo server list; keys from `POLICY_LOCKED`.
+* **Warnings (409)** with a **Save anyway** button (audited as `identity.forced`): the check of an enabled Keycloak
+  or AD failed (when their settings or the CA certificates change); you are turning off the method you signed in
+  with; you are not in the new admin group; "named administrators only" is on but there are none, or you are not
+  one of them; MFA is required but Keycloak is off.
+* `FOUR_EYES=true` (or the admin UI setting): weakening security (changing the IdP, controllers, search bases,
+  filters, the admin group, turning off StartTLS or "Sign-in only with an AD account", relaxing limits, adding
+  photo servers…) becomes a request that **another** administrator applies. A stale request is cancelled.
+
+## 8. Emergency access (on the server)
 
 ```bash
-docker compose exec api python -m app.manage set-password admin     # временный пароль (создаст учётку)
-echo 'Свой-Пароль-123' | docker compose exec -T api python -m app.manage set-password admin
-docker compose exec api python -m app.manage identity-reset         # убрать настройки входа из БД → .env
-docker compose exec -T api python -m app.manage hash-password <<< 'пароль'
-docker compose exec api python -m app.manage audit-verify           # проверить цепочку журнала аудита
+docker compose exec api python -m app.manage set-password admin     # temporary password (creates the account)
+echo 'My-Password-123' | docker compose exec -T api python -m app.manage set-password admin
+docker compose exec api python -m app.manage identity-reset         # drop sign-in settings from the DB, back to .env
+docker compose exec -T api python -m app.manage hash-password <<< 'password'
+docker compose exec api python -m app.manage audit-verify           # verify the audit log chain
 ```
 
-Все команды работают при любом состоянии настроек входа и пишутся в аудит.
+All commands work whatever the state of the sign-in settings, and all of them are audited.
 
-## 9. Что сделать администраторам Keycloak
+## 9. What the Keycloak admins need to do
 
-Готовое задание — в админке: **Keycloak → Что настроить в Keycloak** (кнопки «JSON клиента для импорта» и
-«Скопировать инструкцию»). Кратко:
+The admin UI has the ready-made instructions: **Keycloak → What to configure in Keycloak** (buttons **Client JSON
+for import** and **Copy instructions**). In short:
 
-| Что | Значение |
+| What | Value |
 |---|---|
-| Клиент | confidential, только Standard flow (без Implicit, Direct grants, Service accounts) |
-| Valid redirect URIs | `https://<хаб>/auth/callback` |
-| Valid post logout redirect URIs | `https://<хаб>/auth/signout-callback`, `https://<хаб>/login` |
-| Web origins, Root URL | `https://<хаб>` |
+| Client | confidential, Standard flow only (no Implicit, Direct grants or Service accounts) |
+| Valid redirect URIs | `https://<hub>/auth/callback` |
+| Valid post logout redirect URIs | `https://<hub>/auth/signout-callback`, `https://<hub>/login` |
+| Web origins, Root URL | `https://<hub>` |
 | PKCE | S256 |
 | Front channel logout | On |
-| Маппер Audience | на этот клиент (иначе `aud=account` и вход не пройдёт) |
-| Маппер Group Membership | claim `groups`, Full group path Off — нужен только для `token`/`merge` |
-| Логин | `preferred_username` = sAMAccountName (LDAP-федерация) или свой claim |
-| Фото | атрибут `picture` в User profile (ссылка до 255 символов) + маппер; сервер фото — в «Разрешённые серверы» |
-| MFA | поток с `acr`/`amr`, ACR to LoA mapping |
+| Audience mapper | for this client (otherwise `aud=account` and sign-in fails) |
+| Group Membership mapper | claim `groups`, Full group path Off; needed only for `token`/`merge` |
+| Login | `preferred_username` = sAMAccountName (LDAP federation) or a custom claim |
+| Photo | a `picture` attribute in User profile (a link up to 255 characters) + a mapper; add the photo server to the approved servers |
+| MFA | a flow that sets `acr`/`amr`, ACR to LoA mapping |
 
-Команде хаба передать: адрес realm, секрет клиента, корневой сертификат УЦ Keycloak.
+Hand over to the hub team: the realm URL, the client secret, the root CA certificate of Keycloak.
 
-## 10. Что сделать администраторам AD
+## 10. What the AD admins need to do
 
-* Сервисная учётка только на чтение, без интерактивного входа; чтение `thumbnailPhoto`/`jpegPhoto` (по умолчанию есть).
-* Группы `PBIRS-Hub-Admins`, `PBIRS-Hub-Auditors` (или свои с префиксом).
-* LDAPS 636 с сертификатом **на DNS-имя контроллера**, несколько DC.
-* Команде хаба передать: адреса DC, DN и пароль сервисной учётки, базы поиска, корневой сертификат УЦ DC.
+* A read-only service account without interactive sign-in, able to read `thumbnailPhoto`/`jpegPhoto` (the
+  default).
+* Groups `PBIRS-Hub-Admins` and `PBIRS-Hub-Auditors` (or your own with a prefix).
+* LDAPS on 636 with a certificate **for the controller's DNS name**, several DCs.
+* Hand over to the hub team: DC addresses, the service account DN and password, search bases, the root CA
+  certificate of the DCs.
 
-## 11. Расшифровка ошибок проверки
+## 11. Check error messages
 
-| Сообщение | Что делать |
+| Message | What to do |
 |---|---|
-| «Сертификат сервера не доверен или выпущен на другое имя» | Добавьте корень УЦ в «Сертификаты УЦ» (или в `certs/`); в адресе — DNS-имя из сертификата, не IP |
-| «Сервер не говорит TLS на этом порту» | Схема/порт: `https://`, `ldaps://…:636` или `ldap://…:389` + StartTLS |
-| «Issuer совпадает ✕ Keycloak отдаёт …» | В поле Issuer — ровно то, что отдаёт Keycloak (внешний адрес realm); внутренний — в «Внутренний адрес» |
-| «Client ID и секрет ✕ invalid_client» | Неверный секрет или client id; секрет — Clients → Credentials |
-| Вход через Keycloak: ошибка `token` | Чаще всего нет маппера Audience (`aud=account`) или часы сервера расходятся |
-| «не удалось войти сервисной учёткой» | DN или пароль сервисной учётки; учётка заблокирована |
-| «Группы платформы ✕ не найдено» | База поиска групп, префикс или фильтр групп |
+| Server certificate is not trusted or issued for another name | Add the CA root in CA certificates (or `certs/`); use the DNS name from the certificate, not an IP |
+| Server does not speak TLS on this port | Scheme and port: `https://`, `ldaps://…:636`, or `ldap://…:389` + StartTLS |
+| Issuer mismatch: Keycloak returns … | The Issuer field must be exactly what Keycloak returns (the external realm URL); put the internal one in the internal address field |
+| Client ID and secret: `invalid_client` | Wrong secret or client id; the secret is in Clients → Credentials |
+| Keycloak sign-in error `token` | Usually the Audience mapper is missing (`aud=account`) or the server clock is off |
+| Could not bind with the service account | The service account DN or password is wrong, or the account is locked |
+| Platform groups: not found | Check the group search base, prefix or group filter |
 
-## 12. Журнал аудита
+## 12. Audit log
 
-Только добавление (в PostgreSQL — триггер запрещает UPDATE/DELETE/TRUNCATE), цепочка хешей
-`hash = sha256(prev_hash || канонический JSON)`, голова цепочки блокируется на запись. Ежесуточная проверка
-в worker (нарушение → критическое оповещение), кнопка «Проверить цепочку» и CSV-выгрузка (с защитой от формул)
-в «Администрировании». Каждая запись несёт `request_id` (заголовок `X-Request-ID`).
+Append-only (in PostgreSQL a trigger forbids UPDATE/DELETE/TRUNCATE), with a hash chain
+`hash = sha256(prev_hash || canonical JSON)`; the chain head is locked on write. The worker verifies the chain
+daily (a break raises a critical alert). **Administration** has a **Verify chain** button and a CSV export
+(protected against formula injection). Every entry carries a `request_id` (the `X-Request-ID` header).
 
-## Чего нет и почему
+## Not included, and why
 
-* **Кластер (балансировщики, несколько узлов, Patroni/Sentinel)** — хаб ставится одним узлом Docker Compose. Делается отдельной задачей, если хаб понадобится в нескольких копиях.
-* **ACL на объекты с ролями viewer…manager** — права хаба берутся из прав PBIRS на папки (см. ARCHITECTURE.md §5).
-* **Группы приложения с участниками** — в хабе их роль выполняют выдачи доступа сотрудникам и группам AD
-  («Администрирование») и именные администраторы.
-* **Bearer-токены Keycloak для интеграций и ключи API с областями и IP-ограничениями** — в хабе есть личные
-  токены и токены агентов; администраторских прав по токенам нет.
-* **Миграции Alembic** — схема создаётся при старте, новые столбцы добавляются автоматически.
-* **Сквозные тесты со стендом Keycloak по HTTPS + Samba AD** — не собирались; Keycloak и AD проверены
-  подменами в автотестах, интерфейс — в браузере на пустой установке.
+* **Clustering (load balancers, several nodes, Patroni/Sentinel)**: the hub runs as a single Docker Compose node.
+  It can be added if you need several instances.
+* **Object ACLs with viewer…manager roles**: hub permissions come from PBIRS folder permissions (see
+  [ARCHITECTURE.md](ARCHITECTURE.md), section 5).
+* **Application groups with members**: access grants to employees and AD groups (Administration) and named
+  administrators play that role.
+* **Keycloak bearer tokens for integrations, API keys with scopes and IP limits**: the hub has personal tokens and
+  agent tokens; tokens never grant admin rights.
+* **Alembic migrations**: the schema is created at startup and new columns are added automatically.
+* **End-to-end tests against a real Keycloak over HTTPS and Samba AD**: not built; Keycloak and AD are covered by
+  mocks in the test suite, and the UI was checked in a browser on a fresh install.

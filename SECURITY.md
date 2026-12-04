@@ -27,6 +27,6 @@ Only the latest release gets security fixes.
 * Run the hub behind a TLS reverse proxy and keep `COOKIE_SECURE=true`.
 * Keep `HUB_SECRET_KEY` and `.env` out of version control and back them up; settings secrets are encrypted
   with this key.
-* Use read‑only accounts for PBIRS, the ReportServer database and Active Directory.
+* Use read-only accounts for PBIRS, the ReportServer database and Active Directory.
 * Keep "Hide logins, servers and addresses" (Settings → LLM) on if you enable an external LLM.
 * Check the audit log chain from time to time: `python -m app.manage audit-verify`.

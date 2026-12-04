@@ -1,1 +1,1 @@
-Положите сюда pbirs.keytab сервисной учётки для Kerberos-доступа к PBIRS (см. README.md).
+Put the service account's pbirs.keytab here for Kerberos access to PBIRS (see README.md).

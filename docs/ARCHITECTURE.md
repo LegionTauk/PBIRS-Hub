@@ -1,316 +1,340 @@
-# PBIRS Hub — архитектура
+# PBIRS Hub architecture
 
-Внутренний сервис для администраторов и аналитиков Power BI Report Server (on‑prem):
+**English** · [Русский](ARCHITECTURE.ru.md)
 
-1. **Мониторинг PBIRS**: доступность, обновления данных (scheduled refresh), подписки, ошибки и время
-   рендеринга, кто что открывает, нагрузка на сервер.
-2. **Права на мониторинг** выдаёт администратор, а видимость отчётов у аналитика ограничена его правами на
-   папки в PBIRS.
-3. **Набор для работы с открытым .pbix** в Power BI Desktop (для Report Server): локальный инструмент и
-   MCP‑сервер, через которые LLM (любой OpenAI‑совместимый API) читает модель, выполняет DAX, ищет
-   проблемы производительности и предлагает правки.
-4. **Вход** по гибридной схеме (см. `docs/AUTH.md`): Keycloak подтверждает личность, AD определяет полномочия,
-   резервный вход паролем домена в AD.
+PBIRS Hub is a service for administrators and analysts who work with Power BI Report Server (on-premises):
 
-Целевая среда: PBIRS 1.27 (сентябрь 2026), база каталога ReportServer на SQL Server 2019, корпоративные
-Keycloak и Active Directory, Linux‑сервер с Docker для основного сервиса и Windows Server, на котором стоит PBIRS.
+1. **PBIRS monitoring**: availability, scheduled data refreshes, subscriptions, render errors and times, who
+   opens what, server load.
+2. **Access to monitoring** is granted by an administrator, and an analyst only sees the reports they have
+   permissions for in PBIRS.
+3. **A toolkit for the open .pbix** in Power BI Desktop (Report Server edition): a local tool and MCP server
+   that let an LLM (any OpenAI-compatible API) read the model, run DAX, find performance problems and
+   suggest fixes.
+4. **Sign-in** with a hybrid scheme (see [AUTH.md](AUTH.md)): Keycloak confirms identity, Active Directory
+   decides permissions, and an AD password sign-in works as a fallback.
+
+Target environment: PBIRS 1.27 (September 2026), the ReportServer catalog database on SQL Server 2019,
+corporate Keycloak and Active Directory, a Linux server with Docker for the hub, and the Windows Server that
+runs PBIRS.
 
 ---
 
-## 1. Компоненты
+## 1. Components
 
 ```
                     ┌──────────────── Active Directory ────────────────┐
-                    │ пользователи, группы (вложенные), objectGUID      │
+                    │ users, (nested) groups, objectGUID               │
                     └───────▲──────────────────────────────▲───────────┘
-                            │ LDAPS: синк, вход паролем     │ Kerberos (keytab сервисной учётки)
+                            │ LDAPS: sync, password sign-in │ Kerberos (service account keytab)
                             │                              │
- Браузер ──cookie──► ┌──────┴──────────────────────────────┴─────────┐        ┌──────────── Windows Server ───────────┐
+ Browser ──cookie──► ┌──────┴──────────────────────────────┴─────────┐        ┌──────────── Windows Server ───────────┐
    │                 │ PBIRS Hub (Linux, Docker)                       │ REST   │ Power BI Report Server 1.27            │
-   │                 │  • api: FastAPI (Python 3.12 (Ubuntu 24.04 LTS))                   ├───────►│  /reports/api/v2.0  (Negotiate)        │
+   │                 │  • api: FastAPI (Python 3.12)                   ├───────►│  /reports/api/v2.0  (Negotiate)        │
    │  302 OIDC       │  • web: React + TypeScript (nginx)              │ SQL    │  ReportServer DB (SQL Server 2019)     │
-   └──────────────►  │  • worker: сборщики по расписанию               ├───────►│   ExecutionLog3, Catalog, Policies     │
-      Keycloak ◄─────┤  • PostgreSQL 16: зеркало AD, метрики, права     │        │                                        │
-                     │  • Redis 7: сессии, лимиты, кэш                 │◄───────┤ PBIRS Hub Agent (.NET 10, служба)       │
-                     │  • LLM‑шлюз: /llm/v1 (OpenAI‑совместимый)       │ HTTPS  │  счётчики, службы, журналы PBIRS       │
+   └──────────────►  │  • worker: scheduled collectors                 ├───────►│   ExecutionLog3, Catalog, Policies     │
+      Keycloak ◄─────┤  • PostgreSQL 16: AD mirror, metrics, ACLs      │        │                                        │
+                     │  • Redis 7: sessions, rate limits, cache        │◄───────┤ PBIRS Hub Agent (.NET 10, service)     │
+                     │  • LLM gateway: /llm/v1 (OpenAI-compatible)     │ HTTPS  │  counters, services, PBIRS logs        │
                      └──────────────────────▲──────────────────────────┘ push   └────────────────────────────────────────┘
-                                            │ HTTPS: личный токен
+                                            │ HTTPS: personal token
                      ┌──────────────────────┴──────────────────────────┐
-                     │ Рабочее место аналитика (Windows)                │
-                     │  Power BI Desktop (RS) ── msmdsrv на localhost:N │
-                     │  pbix-toolkit (.NET 10): CLI + MCP‑сервер          │
-                     │   ↳ TOM / ADOMD.NET → открытая модель            │
-                     │   ↳ LLM через шлюз хаба или напрямую              │
+                     │ Analyst workstation (Windows)                    │
+                     │  Power BI Desktop (RS) ── msmdsrv on localhost:N │
+                     │  pbix-toolkit (.NET 10): CLI + MCP server        │
+                     │   ↳ TOM / ADOMD.NET → the open model             │
+                     │   ↳ LLM through the hub gateway or directly      │
                      └─────────────────────────────────────────────────┘
 ```
 
-| Компонент | Где | Что делает |
+| Component | Where | What it does |
 |---|---|---|
-| `backend/` (api + worker) | Linux, Docker | Вход, права, REST API для UI, сборщики данных PBIRS, оповещения, LLM‑шлюз |
-| `frontend/` | Linux, Docker (nginx) | Интерфейс: обзор, отчёты, обновления, подписки, сервер, админка, «Набор для .pbix» |
-| `agent-windows/` | Windows Server с PBIRS | Служба: счётчики производительности, состояние служб, ошибки из журналов PBIRS. Только исходящие HTTPS‑запросы |
-| `pbix-toolkit/` | ПК аналитика | Находит открытые в Desktop модели, отдаёт их LLM как инструменты (MCP или встроенный чат) |
-| PostgreSQL, Redis | Linux, Docker | Хранилище и сессии |
+| `backend/` (api + worker) | Linux, Docker | Sign-in, permissions, REST API for the UI, PBIRS collectors, analysis, alerts, LLM gateway |
+| `frontend/` | Linux, Docker (nginx) | UI: overview, reports, report pages, refreshes, subscriptions, server, admin, pbix toolkit page |
+| `agent-windows/` | Windows Server with PBIRS | A Windows service: performance counters, service state, PBIRS log errors. Outbound HTTPS only |
+| `pbix-toolkit/` | Analyst PC | Finds models open in Desktop and exposes them to an LLM as tools (MCP or built-in chat) |
+| PostgreSQL, Redis | Linux, Docker | Storage and sessions |
 
-Почему агент на Windows: журналы PBIRS (`LogFiles\*.log`), счётчики Windows и состояние службы снаружи
-не получить без WinRM и прав администратора на сервере. Агент отправляет данные сам (push), поэтому на сервер
-PBIRS не нужно открывать входящие порты, а у хаба нет прав на Windows‑сервер.
+Why an agent on Windows: PBIRS logs (`LogFiles\*.log`), Windows counters and service state cannot be read from
+outside without WinRM and admin rights on the server. The agent pushes data itself, so no inbound ports need
+to be opened on the PBIRS server, and the hub has no rights on the Windows server.
 
 ---
 
-## 2. Источники данных мониторинга
+## 2. Monitoring data sources
 
-| Что | Источник | Как часто |
+| What | Source | How often |
 |---|---|---|
-| Доступность веб‑портала и сервиса | HTTP‑проверки `/reports/api/v2.0/System`, `/reports/`, `/ReportServer` с замером времени | 1 мин |
-| Каталог (папки, отчёты, наборы данных) | БД `ReportServer`: `dbo.Catalog` | 15 мин |
-| Права на папки и отчёты | БД `ReportServer`: `dbo.Catalog` + `dbo.PolicyUserRole` + `dbo.Users` + `dbo.Roles` | 15 мин |
-| Кто что открывает, ошибки и время рендеринга | БД `ReportServer`: представление `dbo.ExecutionLog3` (инкрементально по `TimeStart`) | 1 мин |
-| Обновления данных Power BI‑отчётов | REST: `CacheRefreshPlans` и `CacheRefreshPlans({id})/History` | 5 мин |
-| Подписки (почта, файловые ресурсы) | REST: `Subscriptions` (`LastStatus`, `LastRunTime`) | 5 мин |
-| Нагрузка сервера | Агент: CPU, память, диск, процессы `msmdsrv`, `RSHostingService`, `ReportingServicesService`, `RSPortal`, `RSPowerBI` | 30 с |
-| Состояние службы | Агент: служба `PowerBIReportServer` | 30 с |
-| Ошибки в журналах | Агент: хвост `…\PBIRS\LogFiles\*.log`, строки `ERROR`/`Exception` | 30 с |
+| Web portal and service availability | HTTP probes of `/reports/api/v2.0/System`, `/reports/`, `/ReportServer` with timing | 1 min |
+| Catalog (folders, reports, datasets) | `ReportServer` DB: `dbo.Catalog`; REST API as a fallback | 15 min |
+| Folder and report permissions | `ReportServer` DB: `dbo.Catalog` + `dbo.PolicyUserRole` + `dbo.Users` + `dbo.Roles`; REST API as a fallback | 15 min |
+| Who opens what, errors and render times | `ReportServer` DB: the `dbo.ExecutionLog3` view (incremental by `TimeStart`) | 1 min |
+| Power BI report data refreshes | REST: `CacheRefreshPlans` and `CacheRefreshPlans({id})/History` | 5 min |
+| Subscriptions (email, file share) | REST: `Subscriptions` (`LastStatus`, `LastRunTime`) | 5 min |
+| Server load | Agent: CPU, memory, disks, processes `msmdsrv`, `RSHostingService`, `ReportingServicesService`, `RSPortal`, `RSPowerBI` | 30 s |
+| Service state | Agent: the `PowerBIReportServer` service | 30 s |
+| Log errors | Agent: tail of `…\PBIRS\LogFiles\*.log`, errors and warnings with stack traces | 30 s |
 
-Замечания:
+Notes:
 
-* `ExecutionLog3` хранится столько дней, сколько задано в `ExecutionLogDaysKept` (по умолчанию 60). Хаб копирует
-  записи к себе и хранит их по своему сроку (`RETENTION_DAYS`).
-* Для Power BI‑отчётов в `ExecutionLog3` пишутся служебные действия (`ItemAction`): открытие модели,
-  запросы визуалов и т. п. Хаб хранит `ItemAction` как есть и показывает «открытия» отдельно от запросов.
-  Точный набор значений нужно сверить на вашем сервере (см. «Что проверить на стенде»).
-* SQL Server 2019: сервису нужна учётка **только на чтение** к `ReportServer` (`db_datareader` или отдельная
-  роль с `SELECT` на перечисленные таблицы и представление). Писать в каталог PBIRS напрямую нельзя.
+* PBIRS keeps `ExecutionLog3` for `ExecutionLogDaysKept` days (60 by default). The hub copies the rows and keeps
+  them for its own retention period (Settings → General → Keep history, days).
+* For Power BI reports `ExecutionLog3` records internal actions (`ItemAction`): opening the model, visual
+  queries and so on. The hub stores `ItemAction` as is and shows report opens separately from queries.
+* SQL Server: the hub needs a **read-only** login on `ReportServer` with `SELECT` on the tables and the view
+  above. See [SQL_SERVER.en.md](SQL_SERVER.en.md). The hub never writes to the PBIRS catalog.
 
 ---
 
-## 3. Доступ хаба к PBIRS
+## 3. How the hub reaches PBIRS
 
-PBIRS поддерживает только Windows‑аутентификацию (Negotiate/NTLM). OIDC‑токены Keycloak он не принимает,
-поэтому хаб ходит в PBIRS **от сервисной учётки**, а права пользователей проверяет сам (раздел 5).
+PBIRS supports only Windows authentication (Negotiate/NTLM) and does not accept Keycloak OIDC tokens. So the
+hub calls PBIRS **as a service account** and checks user permissions itself (section 5).
 
-| Канал | Учётка | Права |
+| Channel | Account | Permissions |
 |---|---|---|
-| REST API PBIRS | `svc-pbirs-hub` (AD) | Роль системного уровня **System User** и роль **Browser** на корне — чтения достаточно для подписок и планов обновления. Для чтения чужих подписок нужна **Content Manager** на корне; в первой версии хватит чтения |
-| БД ReportServer | `svc-pbirs-hub` (Windows) или SQL‑логин `pbirs_hub_ro` | `db_datareader` на `ReportServer` |
+| PBIRS REST API | `svc-pbirs-hub` (AD) | System role **System User** and **Browser** on the root. Reading is enough for subscriptions and refresh plans. Reading other users' subscriptions needs **Content Manager** on the root |
+| ReportServer DB | SQL login `pbirs_hub_ro` or `svc-pbirs-hub` (Windows) | `SELECT` on the objects listed in section 2 |
 
-Из Linux‑контейнера Windows‑аутентификация делается через **Kerberos с keytab** (`PBIRS_AUTH=kerberos`). Нужен SPN
-`HTTP/<имя сервера PBIRS>` на учётке службы PBIRS. Запасной режим — NTLM (`PBIRS_AUTH=ntlm`), он проще в
-настройке, но слабее. Для SQL Server 2019 проще SQL‑логин только на чтение и TLS (`Encrypt=yes`).
+From a Linux container, Windows authentication goes through **Kerberos with a keytab**. The PBIRS service
+account needs an `HTTP/<PBIRS server name>` SPN. NTLM is the fallback: simpler to set up but weaker. For SQL
+Server a read-only SQL login with TLS (`Encrypt=yes`) is the simplest option.
 
 ---
 
-## 4. Вход и роли
+## 4. Sign-in and roles
 
-Гибридная схема входа; подробности для администратора —
-`docs/AUTH.md` (первый вход, админка «Вход и каталог», сертификаты УЦ, фото, задание для Keycloak и AD).
+Details for administrators are in [AUTH.md](AUTH.md): first sign-in, the "Sign-in and catalog" admin section,
+CA certificates, photos, what to configure in Keycloak and AD.
 
-* **Сначала локальный вход.** После установки работает только локальная учётка `admin` (пароль
-  печатает `install.sh` один раз; до смены пароля сессия не выдаётся). Локальные учётки —
-  всегда администраторы, хеш scrypt, блокировка перебора, остаются аварийным входом (`/login?local=1`).
-* **Настройки в админке.** Keycloak, AD, PBIRS, SQL, оповещения и LLM задаются в разделе «Настройки» и хранятся в
-  БД поверх `.env` (секреты зашифрованы Fernet‑ключом из `HUB_SECRET_KEY`, в браузер возвращается маска).
-  Изменения действуют сразу: версия настроек в Redis сбрасывает кэш во всех процессах. У каждого раздела есть
-  проверка подключения с несохранёнными значениями. Сборщики и синк AD включаются флагами из настроек.
-* BFF‑вход через Keycloak (Authorization Code + PKCE, confidential client), токены только на сервере в Redis,
-  браузер получает HttpOnly‑cookie.
-* Резервный вход паролем домена (LDAPS, защита от перебора, CSRF) — `/login?local=1`.
-* Зеркало AD в PostgreSQL: пользователи, группы, **транзитивное** членство (`LDAP_MATCHING_RULE_IN_CHAIN`),
-  синк каждые 15 минут. Единый идентификатор — `objectGUID`.
-* `GROUP_SOURCE=ldap`: группы берутся из зеркала, Keycloak только подтверждает личность.
+* **Local sign-in first.** After installation only the local `admin` account works. `install.sh` prints its
+  password once, and no session is issued until the password is changed. Local accounts are always
+  administrators, use PBKDF2-SHA256 hashes and brute-force lockout, and stay available as emergency access
+  (`/login?local=1`).
+* **Settings in the admin UI.** Keycloak, AD, PBIRS, SQL, alerts and LLM are configured in Settings and stored
+  in the database on top of `.env`. Secrets are encrypted with a Fernet key derived from `HUB_SECRET_KEY`, and
+  the browser only gets a mask. Changes apply at once: a settings version in Redis invalidates the cache in
+  every process. Each section can check the connection with unsaved values.
+* Backend-for-frontend sign-in through Keycloak (Authorization Code + PKCE, confidential client). Tokens stay
+  on the server in Redis; the browser gets an HttpOnly cookie.
+* Fallback sign-in with a domain password (LDAPS, brute-force protection, CSRF) at `/login?local=1`.
+* AD mirror in PostgreSQL: users, groups and **transitive** membership (`LDAP_MATCHING_RULE_IN_CHAIN`), synced
+  every 15 minutes. `objectGUID` is the single identifier.
+* `GROUP_SOURCE=ldap`: groups come from the mirror, Keycloak only confirms identity.
 
-Особенность хаба: кроме групп с префиксом приложения (`PBIRS-*`), зеркало синхронизирует **все группы AD,
-которые встречаются в правах PBIRS** (из `PolicyUserRole`). Иначе нельзя понять, на какие папки у аналитика есть
-права через группу вроде `CORP\Finance-Analysts`.
+Besides groups with the application prefix (`PBIRS-*`), the mirror syncs **every AD group that appears in PBIRS
+permissions** (from `PolicyUserRole`). Without that the hub could not tell which folders an analyst can reach
+through a group such as `CORP\Finance-Analysts`.
 
-| Роль | Как назначается | Что даёт |
+| Role | How it is assigned | What it gives |
 |---|---|---|
-| Администратор | локальная учётка хаба, группа AD `PBIRS-Hub-Admins` или именная учётка в `local:admins` | Всё: весь мониторинг, выдача доступа, настройки, LLM‑шлюз. Требует MFA, если `ADMIN_REQUIRE_MFA=true` |
-| Аудитор | группа AD `PBIRS-Hub-Auditors` | Весь мониторинг и журнал аудита только на чтение |
-| Аналитик | **выдача доступа** администратором: пользователю или группе AD, по желанию с ограничением по папкам | Мониторинг своих отчётов (раздел 5), набор для .pbix, личные токены |
-| Остальные | вошли, доступа нет | Видят страницу «Доступ не выдан» |
+| Administrator | A local hub account, the AD group `PBIRS-Hub-Admins`, or a named account in `local:admins` | Everything: all monitoring, access grants, settings, LLM gateway. Requires MFA if `ADMIN_REQUIRE_MFA=true` |
+| Auditor | The AD group `PBIRS-Hub-Auditors` | All monitoring and the audit log, read-only |
+| Analyst | An **access grant** by an administrator, to a user or an AD group, optionally limited to folders | Monitoring of their own reports (section 5), pbix toolkit, personal tokens |
+| Everyone else | Signed in without a grant | An "Access not granted" page |
 
 ---
 
-## 5. Как аналитик видит «свои» отчёты
+## 5. How an analyst sees "their" reports
 
-Видимость элемента каталога (отчёта, папки, набора данных) для аналитика:
+A catalog item (report, folder, dataset) is visible to an analyst when:
 
 ```
-видим(элемент) =  есть_право_в_PBIRS(элемент, пользователь)
-               И  есть_выдача_в_хабе(пользователь)
-               И  путь(элемент) входит в область выдачи (если область задана)
+visible(item) =  has_PBIRS_permission(item, user)
+             AND has_hub_grant(user)
+             AND path(item) is inside the grant scope (if a scope is set)
 ```
 
-* **Право в PBIRS** — у элемента в `PolicyUserRole` есть любая роль (Browser, Content Manager, Publisher и т. д.)
-  для `ДОМЕН\логин` пользователя или любой его группы AD (включая вложенные). Наследование PBIRS уже учтено:
-  у каждого элемента в `Catalog.PolicyID` лежит действующая политика.
-* **Выдача в хабе** — администратор выдаёт роль «Аналитик» пользователю или группе AD. В выдаче можно указать
-  папки (`/Финансы`, `/Продажи/Отчёты`), тогда видимость дополнительно сужается до них.
-* Администратор и аудитор видят всё.
-* Фильтр применяется на сервере ко всем запросам: отчёты, выполнения, обновления, подписки, оповещения.
-  Данные сервера (нагрузка, журналы, доступность) видны только администраторам и аудиторам.
-* Встроенные и широкие принципалы (`BUILTIN\Administrators`, `NT AUTHORITY\*`, `Everyone`, `Domain Users`)
-  по умолчанию **не дают видимости** (`PBIRS_IGNORE_PRINCIPALS`), чтобы аналитик не увидел весь сервер из‑за
-  настройки по умолчанию.
+* **PBIRS permission**: the item has any role in `PolicyUserRole` (Browser, Content Manager, Publisher and so on)
+  for the user's `DOMAIN\login` or any of their AD groups, nested ones included. PBIRS inheritance is already
+  resolved: `Catalog.PolicyID` holds the effective policy of each item.
+* **Hub grant**: an administrator grants the Analyst role to a user or an AD group. A grant can list folders
+  (`/Finance`, `/Sales/Reports`); visibility is then narrowed to them.
+* Administrators and auditors see everything.
+* The filter is applied on the server to every query: reports, executions, refreshes, subscriptions, alerts,
+  report log lines. Server data (load, unattributed log lines, availability) is visible only to
+  administrators and auditors.
+* Built-in and broad principals (`BUILTIN\Administrators`, `NT AUTHORITY\*`, `Everyone`, `Domain Users`) **do not
+  grant visibility** by default (`PBIRS_IGNORE_PRINCIPALS`), so a default PBIRS setting does not expose the whole
+  server to every analyst.
 
-Права пересчитываются после каждого синка каталога и AD. Изменения в AD и PBIRS доходят максимум за 15 минут,
-выдачи в хабе действуют сразу.
+Permissions are recalculated after each catalog and AD sync. Changes in AD and PBIRS arrive within 15 minutes;
+hub grants apply at once.
 
 ---
 
-## 6. Оповещения
+## 6. Analysis
 
-Правила первой версии (настраиваются в `.env`, позже — в админке):
+The hub turns raw data into findings with an explanation and a suggested fix:
 
-| Правило | Условие | Кому |
+* **Per report**: error rate and the main cause, new errors, errors for a single user, slow phases (data
+  retrieval, processing, rendering), slowdown compared with the previous period, broken refreshes and
+  subscriptions, reports nobody opens.
+* **PBIRS logs**: log lines are attributed to reports by path, grouped by known patterns, and summarised into a
+  root cause and what to do. Repeating errors without a known pattern are listed separately.
+* **AI explanation**: a fallback chain.
+  1. The internal LLM from Settings → LLM (any OpenAI-compatible API).
+  2. If it is not configured or does not answer, the fallback LLM (Anthropic or OpenAI-compatible). Logins,
+     host names, emails, URLs and IP addresses are replaced with labels (`<user1>`, `<host1>`) before sending
+     and restored in the answer.
+  3. If no LLM answers, a rule-based summary of the same facts.
+
+Analysis texts follow the UI language (English or Russian).
+
+---
+
+## 7. Alerts
+
+| Rule | Condition | Who |
 |---|---|---|
-| Сервер недоступен | 3 неудачные проверки подряд | администраторы |
-| Служба остановлена | агент сообщил `Stopped` | администраторы |
-| Агент молчит | нет данных больше 5 минут | администраторы |
-| Обновление упало | новая запись истории со статусом ошибки | администраторы + аналитики с видимостью отчёта |
-| Подписка упала | `LastStatus` содержит ошибку | то же |
-| Медленный отчёт | p95 `TimeEnd − TimeStart` за час выше порога | то же |
-| Нагрузка | CPU > 90 % или свободной памяти < 10 % дольше 5 минут | администраторы |
+| Server unavailable | 3 failed probes in a row | administrators |
+| Service stopped | the agent reported `Stopped` | administrators |
+| Agent silent | no data for more than 5 minutes | administrators |
+| Refresh failed | a new history row with an error status | administrators, and analysts who can see the report in the hub |
+| Subscription failed | `LastStatus` contains an error | same |
+| Slow report | p95 of `TimeEnd − TimeStart` over an hour is above the threshold | same |
+| Load | CPU > 90 % or free memory < 10 % for more than 5 minutes | administrators |
 
-В хабе аналитик видит оповещения только по своим отчётам, серверные оповещения видят администраторы и аудиторы.
-Почта и вебхук в первой версии уходят на адреса из `ALERT_EMAILS` (администраторы); рассылка самим аналитикам —
-следующий шаг.
+In the hub an analyst sees alerts only for their own reports; server alerts are visible to administrators and
+auditors. Email and webhook alerts go to the addresses in Settings → Alerts.
 
-Доставка: страница «Оповещения» в хабе, почта (SMTP) и вебхук (Teams/Mattermost/Telegram‑бот через
-промежуточный сервис). Повтор одного оповещения — не чаще раза в 30 минут.
+Delivery: the Alerts page in the hub, email (SMTP) and a webhook (Teams, Mattermost, or a Telegram bot through a
+relay). The same alert repeats at most once every 30 minutes. The email and webhook language is a separate
+setting.
 
 ---
 
-## 7. Набор для работы с открытым .pbix
+## 8. Toolkit for the open .pbix
 
-### 7.1. Как это работает
+### 8.1. How it works
 
-Power BI Desktop (для Report Server) при открытии файла запускает локальный экземпляр Analysis Services
-(`msmdsrv.exe`) на случайном порту `localhost:N`. Номер порта лежит в файле `msmdsrv.port.txt` рабочей папки
+When Power BI Desktop (Report Server edition) opens a file, it starts a local Analysis Services instance
+(`msmdsrv.exe`) on a random port `localhost:N`. The port is written to `msmdsrv.port.txt` in the workspace folder
 (`%LOCALAPPDATA%\Microsoft\Power BI Desktop SSRS\AnalysisServicesWorkspaces\AnalysisServicesWorkspace…\Data\`).
-К этому экземпляру подключаются так же, как DAX Studio и Tabular Editor: библиотеки **TOM** (метаданные,
-изменения модели) и **ADOMD.NET** (DAX‑запросы, DMV).
+The toolkit connects to it the same way DAX Studio and Tabular Editor do: **TOM** for metadata and model
+changes, **ADOMD.NET** for DAX queries and DMVs.
 
-`pbix-toolkit` (.NET 10, Windows) даёт три режима:
+`pbix-toolkit` (.NET 10, Windows) has these modes:
 
-| Режим | Команда | Для чего |
+| Mode | Command | Purpose |
 |---|---|---|
-| Список моделей | `pbix-toolkit list` | Какие файлы открыты, порт, имя базы |
-| MCP‑сервер | `pbix-toolkit mcp` | Подключается к любому MCP‑клиенту (Claude Desktop, VS Code, Cursor и т. п.) как набор инструментов |
-| Встроенный чат | `pbix-toolkit chat` | Диалог с LLM через любой OpenAI‑совместимый API, с теми же инструментами |
-| Проверка | `pbix-toolkit check` | Проверка модели по лучшим практикам без LLM |
+| List models | `pbix-toolkit list` | Which files are open, port, database name |
+| MCP server | `pbix-toolkit mcp` | Plugs into any MCP client (Claude Desktop, VS Code, Cursor and others) as a set of tools |
+| Built-in chat | `pbix-toolkit chat` | A chat with an LLM through any OpenAI-compatible API, with the same tools |
+| Check | `pbix-toolkit check` | Best-practice check of the model without an LLM |
 
-Инструменты (одинаковые для MCP и чата):
+Tools (the same for MCP and chat):
 
-| Инструмент | Что делает | Меняет модель |
+| Tool | What it does | Changes the model |
 |---|---|---|
-| `list_instances` | открытые файлы и порты | нет |
-| `get_model_overview` | таблицы, столбцы, меры (с DAX), связи, роли, размер | нет |
-| `run_dax` | выполнить DAX‑запрос, вернуть до N строк | нет |
-| `time_dax` | выполнить запрос несколько раз с очисткой кэша, вернуть время | нет |
-| `vertipaq_stats` | размер столбцов и таблиц, кардинальность (DMV `DISCOVER_STORAGE_TABLE_COLUMN_SEGMENTS`) | нет |
-| `validate_dax` | проверить выражение меры без сохранения | нет |
-| `best_practice_check` | проверки модели: двунаправленные связи и M:M, авто‑дата/время, тип Double, вычисляемые столбцы, `IFERROR`, `FILTER` по таблице, деление через `/`, суммируемые ключи, меры без формата | нет |
-| `report_layout` | страницы и визуалы из .pbix: тип, заголовок, используемые поля и меры | нет |
-| `upsert_measure` | создать или изменить меру (с проверкой DAX) | **да**, только с флагом `--allow-write` |
-| `delete_measure` | удалить меру | **да**, только с флагом `--allow-write` |
+| `list_instances` | open files and ports | no |
+| `get_model_overview` | tables, columns, measures (with DAX), relationships, roles, size | no |
+| `run_dax` | run a DAX query, return up to N rows | no |
+| `time_dax` | run a query several times with a cleared cache, return timings | no |
+| `vertipaq_stats` | column and table sizes, cardinality (DMV `DISCOVER_STORAGE_TABLE_COLUMN_SEGMENTS`) | no |
+| `validate_dax` | validate a measure expression without saving | no |
+| `best_practice_check` | model checks: bidirectional and many-to-many relationships, auto date/time, Double type, calculated columns, `IFERROR`, `FILTER` over a table, division with `/`, summarizable keys, measures without a format | no |
+| `report_layout` | pages and visuals from the .pbix: type, title, fields and measures used | no |
+| `upsert_measure` | create or change a measure (with DAX validation) | **yes**, only with `--allow-write` |
+| `delete_measure` | delete a measure | **yes**, only with `--allow-write` |
 
-Изменения модели попадают в открытый Desktop, но **сохраняет файл сам пользователь** (Ctrl+S). Перед изменением
-инструмент делает резервную копию определения модели (TMSL) в `%LOCALAPPDATA%\pbix-toolkit\backups`.
+Model changes appear in the open Desktop, but **the user saves the file** (Ctrl+S). Before a change the tool
+backs up the model definition (TMSL) to `%LOCALAPPDATA%\pbix-toolkit\backups`.
 
-### 7.2. Визуалы
+### 8.2. Visuals
 
-Desktop не даёт поддерживаемого API для правки визуалов в открытом файле: макет отчёта хранится внутри .pbix и
-перечитывается только при открытии. Поэтому в первой версии LLM:
+Desktop has no supported API for editing visuals in an open file: the report layout is stored inside the .pbix
+and is read only when the file opens. So the LLM:
 
-* видит, какие меры и столбцы используются в визуалах (инструмент `report_layout` читает копию файла `.pbix`, классический макет и PBIR);
-* предлагает изменения визуалов текстом и строит DAX‑меры под них;
-* меняет только модель (меры), которая сразу видна во всех визуалах.
+* sees which measures and columns visuals use (`report_layout` reads a copy of the .pbix, both the classic
+  layout and PBIR);
+* suggests visual changes as text and builds DAX measures for them;
+* changes only the model (measures), which shows up in every visual at once.
 
-Если версия Desktop для Report Server поддерживает формат проекта (`.pbip`, PBIR), правку визуалов можно
-добавить отдельным шагом. Это нужно проверить на вашей версии Desktop.
+If your Desktop for Report Server supports the project format (`.pbip`, PBIR), visual editing can be added as a
+separate step.
 
-### 7.3. LLM
+### 8.3. LLM
 
-* Любой **OpenAI‑совместимый** API (`/v1/chat/completions` с `tools`): внутренняя модель (vLLM, Ollama,
-  LM Studio, LiteLLM), облачная или корпоративный шлюз.
-* **Рекомендуемый путь — через LLM‑шлюз хаба** (`https://hub/llm/v1`): ключ провайдера хранится только на
-  сервере, аналитик использует личный токен хаба, у каждого запроса есть аудит (кто, модель, токены, время),
-  администратор может отключить доступ или ограничить модели.
-* Можно указать провайдера напрямую в `pbix-toolkit.json`, если шлюз не нужен.
-* В LLM уходят метаданные модели и результаты запросов. Для чувствительных данных `run_dax` ограничивает число
-  строк (`MaxRows`, по умолчанию 50), а флаг `--metadata-only` запрещает инструменты, возвращающие данные.
+* Any **OpenAI-compatible** API (`/v1/chat/completions` with `tools`): an internal model (vLLM, Ollama,
+  LM Studio, LiteLLM), a cloud provider, or a corporate gateway.
+* **Recommended: through the hub LLM gateway** (`https://hub/llm/v1`). The provider key stays on the server,
+  the analyst uses a personal hub token, every request is audited (who, model, tokens, time), and an
+  administrator can turn access off or restrict models.
+* A provider can also be set directly in `pbix-toolkit.json` if the gateway is not needed.
+* Model metadata and query results are sent to the LLM. For sensitive data `run_dax` limits the number of rows
+  (`MaxRows`, 50 by default), and `--metadata-only` disables tools that return data.
 
 ---
 
-## 8. Безопасность
+## 9. Security
 
-* Токены Keycloak и секреты не попадают в браузер; cookie `HttpOnly; Secure; SameSite=Lax`.
-* Все подключения по TLS: LDAPS, HTTPS к PBIRS и Keycloak, `Encrypt=yes` к SQL Server.
-* Сервисные учётки только на чтение (AD, PBIRS, ReportServer).
-* Агент: отдельный токен на каждый сервер (в БД только хеш), только исходящие запросы, поддержка mTLS через
-  обратный прокси.
-* Личные токены аналитиков: хранится хеш, срок жизни, отзыв, аудит использования, права администратора по
-  токену не даются никогда.
-* Фильтр видимости на сервере, а не в интерфейсе.
-* `pbix-toolkit` работает только с `localhost`, изменения модели только с явным флагом и резервной копией.
-* Журнал аудита: входы, выдачи и отзывы доступа, создание токенов, вызовы LLM‑шлюза.
-* Контейнеры без root, только нужные порты, секреты из `.env`/Docker secrets.
-
----
-
-## 9. Стек
-
-| Часть | Выбор | Почему |
-|---|---|---|
-| Бэкенд | Python 3.12 (Ubuntu 24.04 LTS), FastAPI, SQLAlchemy 2, Pydantic 2 | Зрелые библиотеки LDAP, Kerberos, ODBC |
-| Задачи по расписанию | APScheduler в отдельном контейнере `worker` | Простота; при росте — переход на очередь |
-| БД | PostgreSQL 16 | Зеркало AD, метрики, права, аудит |
-| Сессии, лимиты | Redis 7 | Сессии и лимиты входа |
-| Фронтенд | React 19, TypeScript, Vite | Типизация, простая сборка, статика в nginx |
-| Агент | .NET 10 Worker Service (служба Windows) | Нативный доступ к счётчикам, службам и журналам |
-| Набор для .pbix | .NET 10, TOM + ADOMD.NET, MCP C# SDK | Родные библиотеки Microsoft для Analysis Services |
-| Доступ к SQL Server | ODBC Driver 18 + `pyodbc` | Официальный драйвер Microsoft для Linux |
+* Keycloak tokens and secrets never reach the browser; cookies are `HttpOnly; Secure; SameSite=Lax`.
+* All connections use TLS: LDAPS, HTTPS to PBIRS and Keycloak, `Encrypt=yes` to SQL Server.
+* Service accounts are read-only (AD, PBIRS, ReportServer).
+* Agent: a separate token per server (only the hash is stored), outbound requests only, mTLS possible through
+  the reverse proxy.
+* Analyst personal tokens: hash only, expiry, revocation, usage audit; a token never grants admin rights.
+* The visibility filter runs on the server, not in the UI.
+* `pbix-toolkit` talks only to `localhost`; model changes need an explicit flag and make a backup.
+* Audit log with a hash chain: sign-ins, access grants and revocations, token creation, settings changes, data
+  cleanup, LLM gateway calls.
+* Containers run as non-root, expose only the ports they need, and take secrets from `.env` or Docker secrets.
 
 ---
 
-## 10. Что нужно от администраторов
+## 10. Stack
 
-1. **Keycloak**: confidential client `pbirs-hub`, redirect `https://<хаб>/auth/callback`, PKCE S256, mapper
-   *Audience* на клиент, `preferred_username` = sAMAccountName (или claim `ad_guid`). Подробно — `docs/AUTH.md`, п. 9.
-2. **AD**: сервисная учётка `svc-pbirs-hub` (чтение каталога), группы `PBIRS-Hub-Admins`, `PBIRS-Hub-Auditors`,
-   корпоративный CA для LDAPS.
-3. **PBIRS**: роль System User и Browser на корне для `svc-pbirs-hub`; keytab для Kerberos или включённый NTLM.
-4. **SQL Server 2019**: логин только на чтение к `ReportServer`, TLS.
-5. **Windows Server с PBIRS**: установка агента (служба), исходящий HTTPS до хаба.
-6. **LLM**: адрес OpenAI‑совместимого API, ключ, разрешённые модели.
-
-## 11. Что проверить на стенде
-
-* Значения `ItemAction` в `ExecutionLog3` для Power BI‑отчётов на версии 1.27 (открытие, запросы визуалов).
-* Поля `CacheRefreshPlans/History` и тексты статусов ошибок в вашей локализации.
-* Путь рабочей папки Desktop для Report Server на ПК аналитиков (`Power BI Desktop SSRS`).
-* Поддержка `.pbip` в Desktop для Report Server вашей версии (для правки визуалов).
-* Работа Kerberos из контейнера к PBIRS (SPN, делегирование не требуется).
-
-## 12. Порядок внедрения
-
-1. Поднять хаб в Docker с `.env`, проверить вход через Keycloak и резервный вход в AD.
-2. Подключить ReportServer и REST API, дождаться первого синка каталога и прав.
-3. Установить агента на сервер PBIRS.
-4. Выдать доступ первой группе аналитиков, проверить, что они видят только свои папки.
-5. Настроить LLM‑шлюз и раздать `pbix-toolkit`.
-6. Настроить оповещения.
-
-## 13. Состояние реализации (версия 0.1)
-
-| Часть | Статус | Как проверено |
+| Part | Choice | Why |
 |---|---|---|
-| Бэкенд: локальный вход, настройки в админке, вход через Keycloak/AD, роли, выдачи, видимость, сборщики, оповещения, API, LLM‑шлюз | готово | 58 автотестов (`backend/tests`), без реальных PBIRS/AD/Keycloak — на подменах |
-| Веб‑интерфейс | готово | сборка и проверка типов (`npm run build`) |
-| Windows‑агент | готово | сборка .NET 10 без ошибок и предупреждений; на Windows Server не запускался |
-| pbix-toolkit | готово | сборка без ошибок; генерация схем инструментов и цикл чата проверены с имитацией OpenAI‑API; с живым Desktop не запускался |
-| Docker‑пакет | готово | установлен с нуля из пакета, сборка образов без кэша, вход admin и Настройки проверены |
+| Backend | Python 3.12 (Ubuntu 24.04 LTS), FastAPI, SQLAlchemy 2, Pydantic 2 | Mature LDAP, Kerberos and ODBC libraries |
+| Scheduled jobs | APScheduler in a separate `worker` container | Simple. Run a single worker; a queue is the next step if needed |
+| Database | PostgreSQL 16 (SQLite for development and tests) | AD mirror, metrics, permissions, audit |
+| Sessions, rate limits | Redis 7 | Sessions and sign-in rate limits |
+| Frontend | React 19, TypeScript, Vite | Typing, simple build, static files in nginx |
+| Agent | .NET 10 Worker Service (Windows service) | Native access to counters, services and logs |
+| pbix toolkit | .NET 10, TOM + ADOMD.NET, MCP C# SDK | Microsoft's own Analysis Services libraries |
+| SQL Server access | ODBC Driver 18 + `pyodbc` | Microsoft's official Linux driver |
+| LLM | OpenAI-compatible HTTP API; official Anthropic SDK for the fallback | Works with internal and cloud models |
+| Localization | Russian source strings with an English catalog (`frontend/src/i18n/en.json`, `backend/app/i18n/en.json`) | A test fails if a user-visible string has no translation |
 
-Не входит в 0.1 и стоит сделать следующим: миграции БД (Alembic), рассылка оповещений аналитикам, правка визуалов через PBIR.
+---
+
+## 11. What you need from your admins
+
+1. **Keycloak**: confidential client `pbirs-hub`, redirect `https://<hub>/auth/callback`, PKCE S256, an
+   *Audience* mapper for the client, `preferred_username` = sAMAccountName (or an `ad_guid` claim). See
+   [AUTH.md](AUTH.md), section 9.
+2. **AD**: service account `svc-pbirs-hub` (directory read), groups `PBIRS-Hub-Admins` and `PBIRS-Hub-Auditors`,
+   the corporate CA for LDAPS.
+3. **PBIRS**: System User and Browser on the root for `svc-pbirs-hub`; a keytab for Kerberos, or NTLM enabled.
+4. **SQL Server**: a read-only login on `ReportServer`, TLS. See [SQL_SERVER.en.md](SQL_SERVER.en.md).
+5. **Windows Server with PBIRS**: the agent installed as a service, outbound HTTPS to the hub.
+6. **LLM** (optional): an OpenAI-compatible API address, a key, allowed models; and/or a key for the fallback LLM.
+
+## 12. What to verify in your environment
+
+* `ItemAction` values in `ExecutionLog3` for Power BI reports on your PBIRS version (opens, visual queries).
+* `CacheRefreshPlans/History` fields and error status texts in your localization.
+* The Desktop for Report Server workspace path on analyst PCs (`Power BI Desktop SSRS`).
+* Whether your Desktop for Report Server supports `.pbip` (for visual editing).
+* Kerberos from the container to PBIRS (SPN; delegation is not needed).
+
+## 13. Rollout order
+
+1. Start the hub in Docker (or try the demo first), check Keycloak sign-in and the AD fallback.
+2. Connect the ReportServer database and the REST API, wait for the first catalog and permission sync.
+3. Install the agent on the PBIRS server.
+4. Grant access to the first group of analysts and check that they see only their folders.
+5. Set up the LLM gateway and hand out `pbix-toolkit`.
+6. Set up alerts.
+
+## 14. Known limitations
+
+* No database migration tool yet: new columns are added at startup, nothing is renamed or dropped. Alembic is
+  planned.
+* Run one `worker` container: scheduled collectors have no distributed lock.
+* Alerts go to the addresses in settings; per-analyst delivery is not implemented.
+* Visual editing through PBIR is not implemented.
+* The Windows agent and `pbix-toolkit` are built and tested in CI, but have had limited testing on real
+  Windows servers and Desktop installations.

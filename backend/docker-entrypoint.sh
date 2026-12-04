@@ -1,5 +1,5 @@
 #!/bin/sh
-# Добавляет корпоративные CA из /certs (*.crt, *.pem) к системным и запускает команду.
+# Adds corporate CAs from /certs (*.crt, *.pem) to the system ones and runs the command.
 set -e
 BUNDLE=/tmp/ca-bundle.pem
 cat /etc/ssl/certs/ca-certificates.crt > "$BUNDLE"
