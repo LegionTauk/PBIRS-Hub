@@ -103,25 +103,28 @@ function ServerForm({ initial, onDone }: { initial: any | null; onDone: () => vo
     <div className="card">
       <h3>{editing ? tr("Сервер «{0}»", initial.name) : tr("Новый сервер PBIRS")}</h3>
       <div className="settings-grid">
-        <label className="setting">{tr("Id (латиница, цифры, дефис)")}<input value={f.id} disabled={editing} placeholder="branch-spb" onChange={(e) => set("id", e.target.value)} /></label>
-        <label className="setting">{tr("Название")}<input value={f.name} placeholder={tr("Филиал Санкт-Петербург")} onChange={(e) => set("name", e.target.value)} /></label>
-        <label className="setting">{tr("Адрес PBIRS (без /reports)")}<input value={f.url} onChange={(e) => set("url", e.target.value)} /></label>
-        <label className="setting">{tr("Аутентификация")}
+        <label className="setting"><span className="setting-label">{tr("Id (латиница, цифры, дефис)")}</span><input value={f.id} disabled={editing} placeholder="branch-spb" onChange={(e) => set("id", e.target.value)} /></label>
+        <label className="setting"><span className="setting-label">{tr("Название")}</span><input value={f.name} placeholder={tr("Филиал Санкт-Петербург")} onChange={(e) => set("name", e.target.value)} /></label>
+        <label className="setting"><span className="setting-label">{tr("Адрес PBIRS (без /reports)")}</span><input value={f.url} onChange={(e) => set("url", e.target.value)} /></label>
+        <label className="setting"><span className="setting-label">{tr("Аутентификация")}</span>
           <select value={f.auth} onChange={(e) => set("auth", e.target.value)}>
             <option value="kerberos">Kerberos</option><option value="ntlm">NTLM</option><option value="none">{tr("без аутентификации")}</option>
           </select>
         </label>
         {f.auth === "ntlm" && (
           <>
-            <label className="setting">{tr("Учётка для NTLM")}<input value={f.username} placeholder="CORP\svc-pbirs-hub" onChange={(e) => set("username", e.target.value)} /></label>
-            <label className="setting">{tr("Пароль для NTLM")}<input type="password" value={f.password} onChange={(e) => set("password", e.target.value)} /></label>
+            <label className="setting"><span className="setting-label">{tr("Учётка для NTLM")}</span><input value={f.username} placeholder="CORP\svc-pbirs-hub" onChange={(e) => set("username", e.target.value)} /></label>
+            <label className="setting"><span className="setting-label">{tr("Пароль для NTLM")}</span><input type="password" value={f.password} onChange={(e) => set("password", e.target.value)} /></label>
           </>
         )}
-        <label className="setting">{tr("Строка подключения к ReportServer")}
+        <label className="setting wide"><span className="setting-label">{tr("Строка подключения к ReportServer")}</span>
           <input type="password" value={f.sql_dsn} placeholder="DRIVER={ODBC Driver 18 for SQL Server};SERVER=…;DATABASE=ReportServer;UID=…;PWD=…;Encrypt=yes" onChange={(e) => set("sql_dsn", e.target.value)} />
-          <span className="muted small">{tr("Без неё каталог и права читаются через REST API, но журнала просмотров (ExecutionLog3) не будет.")}</span>
+          <span className="setting-hint">{tr("Без неё каталог и права читаются через REST API, но журнала просмотров (ExecutionLog3) не будет.")}</span>
         </label>
-        <label className="setting bool"><input type="checkbox" checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} /> {tr("Собирать данные с этого сервера")}</label>
+        <label className="setting bool">
+          <span className="setting-label">{tr("Сбор данных")}</span>
+          <span className="bool-row"><input type="checkbox" checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} /><span className="bool-text">{tr("Собирать данные с этого сервера")}</span></span>
+        </label>
       </div>
       {err && <div className="banner error">{err}</div>}
       {test && (
@@ -134,11 +137,12 @@ function ServerForm({ initial, onDone }: { initial: any | null; onDone: () => vo
           ))}
         </div>
       )}
-      <div className="row">
-        <button className="button primary" disabled={busy || !f.name || !f.url || (!editing && !f.id)} onClick={save}>{tr("Сохранить")}</button>
+      <div className="form-actions">
         <button className="button" onClick={() => check("pbirs")}>{tr("Проверить REST API")}</button>
         <button className="button" onClick={() => check("sql")}>{tr("Проверить SQL")}</button>
-        <button className="link" onClick={onDone}>{tr("Отмена")}</button>
+        <span className="spacer" />
+        <button className="button" onClick={onDone}>{tr("Отмена")}</button>
+        <button className="button primary" disabled={busy || !f.name || !f.url || (!editing && !f.id)} onClick={save}>{tr("Сохранить")}</button>
       </div>
     </div>
   );
@@ -194,7 +198,7 @@ function ManageServers({ onChange }: { onChange: () => void }) {
         {delState && (
           <div className="banner warn">
             <div>{tr("Удалить сервер «{0}»? Его агенты будут отозваны.", delState.id)}</div>
-            <label className="row"><input type="checkbox" checked={delState.purge} onChange={(e) => setDel({ ...delState, purge: e.target.checked })} /> {tr("Удалить и собранные данные (просмотры, каталог, журналы, метрики)")}</label>
+            <label className="check" style={{ margin: "8px 0" }}><input type="checkbox" checked={delState.purge} onChange={(e) => setDel({ ...delState, purge: e.target.checked })} /> {tr("Удалить и собранные данные (просмотры, каталог, журналы, метрики)")}</label>
             <div className="row">
               <button className="button danger" onClick={remove}>{tr("Удалить")}</button>
               <button className="link" onClick={() => setDel(null)}>{tr("Отмена")}</button>

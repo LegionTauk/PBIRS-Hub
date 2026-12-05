@@ -2,6 +2,14 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+* **Tidier admin forms.** Every input, select and button has the same height, focus ring and disabled look. Inline
+  forms on Administration, Servers and Settings put a label above each field and line buttons up with the fields.
+  Yes/no settings show as a framed checkbox the same height as a text field, long lists take the full width, and
+  the "default" tag is no longer repeated on every field (only "changed in admin" and "from .env" are shown).
+  The Servers form has its Test, Cancel and Save buttons in one footer row.
+
 ## 0.9.0 (2026-12-04)
 
 * **Agent installer (agent 0.5.0).** The Windows agent ships as an MSI: a wizard that asks for the hub address and
