@@ -11,7 +11,9 @@ server itself is doing. Then it tells you what to fix, in plain language.
 Analysts sign in with their corporate account and see only the reports they have access to in PBIRS. Admins
 see everything, including server logs and metrics.
 
-![Overview](docs/screenshots/overview.png)
+![A failed report: from the overview to the cause in the PBIRS logs](docs/screenshots/demo.gif)
+
+*From the overview to a failing report and the cause found in the PBIRS logs, in 20 seconds. Try it yourself with the [demo](#try-it-without-pbirs).*
 
 ## Features
 
@@ -39,11 +41,13 @@ see everything, including server logs and metrics.
   (Report Server edition), run DAX and suggest performance fixes.
 * **English and Russian** UI, analysis texts, Excel exports and alert messages.
 
-| Reports | Report analysis |
+| Overview | Reports |
 |---|---|
-| ![Reports](docs/screenshots/reports.png) | ![Report analysis](docs/screenshots/report-analysis.png) |
-| **PBIRS logs for a report** | **Server** |
-| ![PBIRS logs](docs/screenshots/report-logs.png) | ![Server](docs/screenshots/server.png) |
+| ![Overview](docs/screenshots/overview.png) | ![Reports](docs/screenshots/reports.png) |
+| **Report analysis** | **PBIRS logs for a report** |
+| ![Report analysis](docs/screenshots/report-analysis.png) | ![PBIRS logs](docs/screenshots/report-logs.png) |
+| **Server** | |
+| ![Server](docs/screenshots/server.png) | |
 
 ## Try it without PBIRS
 
