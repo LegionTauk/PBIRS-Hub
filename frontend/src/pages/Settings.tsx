@@ -86,20 +86,24 @@ function Fields({ s, draft, setDraft, skip = [] }: { s: Section; draft: Draft; s
     <div className="settings-grid">
       {s.fields.filter((f) => !skip.includes(f.key)).map((f) => {
         const value = f.key in draft ? draft[f.key] : f.value;
+        const wide = ["list", "servers", "hosts"].includes(f.kind);
+        const input = <FieldInput f={f} value={value} onChange={(v) => setDraft({ ...draft, [f.key]: v })} />;
         return (
-          <label key={f.key} className={f.kind === "bool" ? "setting bool" : "setting"}>
+          <label key={f.key} className={`setting${f.kind === "bool" ? " bool" : ""}${wide ? " wide" : ""}`}>
             <span className="setting-label">
               {f.label}
               {f.source === "admin" ? (
                 <span className="pill good small" title={`${f.updated_by ? tr("изменил {0} {1}", f.updated_by, fmtDate(f.updated_at)) : ""}${f.env_value !== null && f.env_value !== undefined ? tr("; в .env: {0}", JSON.stringify(f.env_value)) : ""}`}>
                   {SOURCE.admin}
                 </span>
-              ) : <span className="pill small muted-pill">{SOURCE[f.source]}</span>}
+              ) : f.source !== "default" ? <span className="pill small muted-pill">{SOURCE[f.source]}</span> : null}
               {f.locked && <span className="pill small">{tr("заблокировано")}</span>}
               {f.key in draft && <span className="pill warn small">{tr("не сохранено")}</span>}
             </span>
-            <FieldInput f={f} value={value} onChange={(v) => setDraft({ ...draft, [f.key]: v })} />
-            {f.help && <span className="muted small">{f.help}</span>}
+            {f.kind === "bool"
+              ? <span className="bool-row">{input}<span className="bool-text">{value ? tr("включено") : tr("выключено")}</span></span>
+              : input}
+            {f.help && <span className="setting-hint">{f.help}</span>}
           </label>
         );
       })}
@@ -319,7 +323,9 @@ function NamedAdmins() {
       <p className="muted small">{tr("Сотрудники AD с правами администратора независимо от группы. Нужны, чтобы включить «только именные администраторы».")}</p>
       {err && <div className="banner error">{err}</div>}
       {me.roles!.admin && (
-        <div className="picker" style={{ maxWidth: 420, marginBottom: 10 }}>
+        <div className="fields"><label className="field grow" style={{ maxWidth: 420 }}>
+          <span className="field-label">{tr("Добавить администратора")}</span>
+          <div className="picker">
           <input placeholder={tr("Найти сотрудника в зеркале AD")} value={q} onChange={(e) => setQ(e.target.value)} />
           {found && (
             <div className="dropdown">
@@ -329,7 +335,8 @@ function NamedAdmins() {
               {!found.users.length && <div className="muted">{tr("Не найдено")}</div>}
             </div>
           )}
-        </div>
+          </div>
+        </label></div>
       )}
       <table className="small">
         <thead><tr><th>{tr("Сотрудник")}</th><th>{tr("Добавил")}</th><th>{tr("Когда")}</th><th /></tr></thead>
@@ -377,16 +384,21 @@ function LocalUsers() {
             <button className="link" onClick={() => copy(shown.password)}>{tr("копировать")}</button>
             <button className="link" onClick={() => setShown(null)}>{tr("скрыть")}</button></div>
         )}
-        <div className="form inline">
-          <input placeholder={tr("Новый логин")} value={name} onChange={(e) => setName(e.target.value)} />
-          <button className="button" disabled={name.length < 2}
+        <div className="fields">
+          <label className="field">
+            <span className="field-label">{tr("Новая учётка")}</span>
+            <input placeholder={tr("Логин")} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <button className="button primary" disabled={name.length < 2}
             onClick={() => act(async () => { const r = await post("/api/admin/local-users", { username: name }); setName(""); return r; })}>{tr("Создать")}</button>
         </div>
         {setFor && (
-          <div className="form inline">
-            <span>{tr("Пароль для")}{" "}<b>{setFor}</b>:</span>
-            <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-            <button className="button" onClick={() => act(async () => { await patch(`/api/admin/local-users/${setFor}`, { password_action: "set", password: pw, must_change: true }); setSetFor(null); setPw(""); })}>{tr("Задать (сменить при входе)")}</button>
+          <div className="fields">
+            <label className="field">
+              <span className="field-label">{tr("Пароль для")}{" "}<b>{setFor}</b></span>
+              <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+            </label>
+            <button className="button primary" onClick={() => act(async () => { await patch(`/api/admin/local-users/${setFor}`, { password_action: "set", password: pw, must_change: true }); setSetFor(null); setPw(""); })}>{tr("Задать (сменить при входе)")}</button>
             <button className="link" onClick={() => setSetFor(null)}>{tr("отмена")}</button>
           </div>
         )}
@@ -455,9 +467,15 @@ function Photos({ draft }: { draft: Draft }) {
       </div>
       <div className="card">
         <h3>{tr("Проверка")}</h3>
-        <div className="form inline">
-          <input placeholder={tr("Логин в AD")} value={login} onChange={(e) => setLogin(e.target.value)} />
-          <input placeholder={tr("Значение picture: https://… или base64")} value={picture} onChange={(e) => setPicture(e.target.value)} />
+        <div className="fields">
+          <label className="field">
+            <span className="field-label">{tr("Логин в AD")}</span>
+            <input placeholder="ivanov" value={login} onChange={(e) => setLogin(e.target.value)} />
+          </label>
+          <label className="field grow">
+            <span className="field-label">{tr("Значение picture (необязательно)")}</span>
+            <input placeholder="https://… / base64" value={picture} onChange={(e) => setPicture(e.target.value)} />
+          </label>
           <button className="button" onClick={() => run("photos", { login, picture })}>{tr("Проверить")}</button>
         </div>
         <CheckView r={res.photos} />
@@ -480,8 +498,11 @@ function CheckUser() {
     <div className="card">
       <h2>{tr("Проверка сотрудника")}</h2>
       <p className="muted small">{tr("Найден ли в AD, включён ли, его группы, какие роли получит и станет ли администратором.")}</p>
-      <div className="form inline">
-        <input placeholder={tr("CORP\\ivanov или ivanov@corp.local")} value={login} onChange={(e) => setLogin(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} />
+      <div className="fields">
+        <label className="field grow" style={{ maxWidth: 420 }}>
+          <span className="field-label">{tr("Логин сотрудника")}</span>
+          <input placeholder={tr("CORP\\ivanov или ivanov@corp.local")} value={login} onChange={(e) => setLogin(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} />
+        </label>
         <button className="button primary" disabled={login.length < 2 || busy} onClick={go}>{busy ? "…" : tr("Проверить")}</button>
       </div>
       {err && <div className="banner error">{err}</div>}
@@ -623,10 +644,18 @@ export default function Settings() {
           <KeycloakHelp draft={draft} /></>;
       case "ldap":
         return <>{head(checkBtn("ldap", tr("Проверить"), { login: adLogin, password: adPassword }))}
-          <div className="form inline">
-            <span className="muted small">{tr("Проверить заодно сотрудника (необязательно):")}</span>
-            <input placeholder={tr("логин")} value={adLogin} onChange={(e) => setAdLogin(e.target.value)} />
-            <input type="password" placeholder={tr("пароль — настоящая проверка входа")} autoComplete="new-password" value={adPassword} onChange={(e) => setAdPassword(e.target.value)} />
+          <div className="card">
+            <div className="fields" style={{ margin: 0 }}>
+              <div className="lead muted small">{tr("Проверить заодно сотрудника (необязательно):")}</div>
+              <label className="field">
+                <span className="field-label">{tr("Логин")}</span>
+                <input placeholder="ivanov" value={adLogin} onChange={(e) => setAdLogin(e.target.value)} />
+              </label>
+              <label className="field">
+                <span className="field-label">{tr("Пароль")}</span>
+                <input type="password" placeholder={tr("настоящая проверка входа")} autoComplete="new-password" value={adPassword} onChange={(e) => setAdPassword(e.target.value)} />
+              </label>
+            </div>
           </div>
           <CheckView r={res.ldap} />
           <div className="card"><Fields s={s} draft={draft} setDraft={setDraft} /></div></>;
@@ -794,23 +823,28 @@ function Storage({ isAdmin }: { isAdmin: boolean }) {
       )}
       {isAdmin && data && (
         <>
-          <h3>{tr("Принудительная очистка")}</h3>
+          <h3 className="subhead">{tr("Принудительная очистка")}</h3>
           <p className="muted small">{tr("Если место нужно освободить срочно: отметьте данные в таблице выше и выберите срок. Журнал аудита не чистится никогда; открытые оповещения не удаляются.")}</p>
-          <div className="form inline">
-            <label>{tr("Удалить записи старше")}{" "}
+          <div className="fields">
+            <label className="field narrow">
+              <span className="field-label">{tr("Удалить записи старше")}</span>
               <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
                 {[1, 3, 7, 14, 30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{d}{" "}{tr("дн.")}</option>)}
                 <option value={0}>{tr("все, за всё время")}</option>
               </select>
             </label>
-            <label>{tr("После удаления")}{" "}
+            <label className="field grow">
+              <span className="field-label">{tr("После удаления")}</span>
               <select value={vacuum} onChange={(e) => setVacuum(e.target.value)}>
                 <option value="analyze">{tr("обновить статистику (быстро)")}</option>
                 <option value="full">{tr("сжать таблицы — VACUUM FULL (вернуть место диску)")}</option>
                 <option value="">{tr("ничего")}</option>
               </select>
             </label>
-            <input placeholder={tr("Причина, например «кончается место на диске»")} value={why} onChange={(e) => setWhy(e.target.value)} style={{ minWidth: 320 }} />
+            <label className="field grow">
+              <span className="field-label">{tr("Причина (попадёт в журнал аудита)")}</span>
+              <input placeholder={tr("Причина, например «кончается место на диске»")} value={why} onChange={(e) => setWhy(e.target.value)} />
+            </label>
             <button className="button danger" onClick={purge} disabled={busy || !kinds.length}>{busy ? tr("Очистка…") : tr("Очистить")}</button>
           </div>
           {days === 0 && <div className="banner warn">{tr("Будут удалены все выбранные данные, включая сегодняшние: графики и аналитика за прошлые дни станут пустыми.")}</div>}

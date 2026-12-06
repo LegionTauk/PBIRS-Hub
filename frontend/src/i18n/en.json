@@ -650,5 +650,16 @@
  "Ход обновлений и прочие сведения": "Refresh progress and other information",
  "Все записи": "All entries",
  "Установка агента на сервере PBIRS (от администратора):": "Install the agent on the PBIRS server (as an administrator):",
- "Или запустите MSI и введите адрес и токен в мастере. MSI есть в каждом релизе на GitHub.": "Or run the MSI and enter the address and the token in the wizard. The MSI is in every GitHub release."
+ "Или запустите MSI и введите адрес и токен в мастере. MSI есть в каждом релизе на GitHub.": "Or run the MSI and enter the address and the token in the wizard. The MSI is in every GitHub release.",
+ "Причина (попадёт в журнал аудита)": "Reason (goes to the audit log)",
+ "Значение picture (необязательно)": "picture value (optional)",
+ "Новая учётка": "New account",
+ "выключено": "off",
+ "включено": "on",
+ "Добавить администратора": "Add administrator",
+ "Например, номер заявки": "For example, a ticket number",
+ "настоящая проверка входа": "a real sign-in check",
+ "Сбор данных": "Data collection",
+ "Имя Windows-сервера": "Windows server name",
+ "Логин сотрудника": "Employee login"
 }

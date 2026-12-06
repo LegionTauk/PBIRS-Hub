@@ -49,7 +49,9 @@ function Grants() {
         {tr("Аналитик видит только отчёты из папок, на которые у него (или его группы AD) есть права в PBIRS. Ограничение по папкам ниже сужает видимость ещё сильнее.")}
       </p>
       {me.roles!.admin && (
-        <div className="form inline">
+        <div className="fields">
+          <label className="field">
+          <span className="field-label">{tr("Кому")}</span>
           <div className="picker">
             <input placeholder={tr("Сотрудник или группа AD")} value={picked ? picked.label : q}
               onChange={(e) => { setPicked(null); setQ(e.target.value); }} />
@@ -64,11 +66,20 @@ function Grants() {
               </div>
             )}
           </div>
-          <textarea placeholder={tr("Папки через запятую (пусто = все, где есть права в PBIRS)")} value={scopes}
-            onChange={(e) => setScopes(e.target.value)} rows={1} />
-          <input placeholder={tr("Комментарий")} value={note} onChange={(e) => setNote(e.target.value)} />
-          <label className="row small"><input type="checkbox" checked={toolkit} onChange={(e) => setToolkit(e.target.checked)} />{" "}{tr("набор .pbix и LLM")}</label>
-          <button className="button primary" disabled={!picked} onClick={save}>{tr("Выдать")}</button>
+          </label>
+          <label className="field grow">
+            <span className="field-label">{tr("Папки")}</span>
+            <input placeholder={tr("Папки через запятую (пусто = все, где есть права в PBIRS)")} value={scopes}
+              onChange={(e) => setScopes(e.target.value)} />
+          </label>
+          <label className="field">
+            <span className="field-label">{tr("Комментарий")}</span>
+            <input placeholder={tr("Например, номер заявки")} value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <div className="actions">
+            <label className="check"><input type="checkbox" checked={toolkit} onChange={(e) => setToolkit(e.target.checked)} />{tr("набор .pbix и LLM")}</label>
+            <button className="button primary" disabled={!picked} onClick={save}>{tr("Выдать")}</button>
+          </div>
         </div>
       )}
       {err && <div className="banner error">{err}</div>}
@@ -116,14 +127,20 @@ function Agents() {
     <div className="card">
       <h3>{tr("Агенты на серверах PBIRS")}</h3>
       {me.roles!.admin && (
-        <div className="form inline">
-          <input placeholder={tr("Имя сервера (как в $env:COMPUTERNAME)")} value={host} onChange={(e) => setHost(e.target.value)} />
+        <div className="fields">
+          <label className="field">
+            <span className="field-label">{tr("Имя Windows-сервера")}</span>
+            <input placeholder={tr("Имя сервера (как в $env:COMPUTERNAME)")} value={host} onChange={(e) => setHost(e.target.value)} />
+          </label>
           {servers.items.length > 1 && (
-            <select value={server} onChange={(e) => setServer(e.target.value)} title={tr("Сервер PBIRS, на котором стоит агент")}>
-              {servers.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            <label className="field">
+              <span className="field-label">{tr("Сервер PBIRS, на котором стоит агент")}</span>
+              <select value={server} onChange={(e) => setServer(e.target.value)}>
+                {servers.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+            </label>
           )}
-          <button className="button" disabled={!host} onClick={create}>{tr("Выпустить токен")}</button>
+          <button className="button primary" disabled={!host} onClick={create}>{tr("Выпустить токен")}</button>
         </div>
       )}
       {token && (
