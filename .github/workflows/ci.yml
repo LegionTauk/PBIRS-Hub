@@ -94,13 +94,13 @@ jobs:
       - name: Install, upgrade and uninstall
         shell: pwsh
         run: ./agent-windows/installer/test-msi.ps1 -Msi msi/v1/pbirs-hub-agent-${{ env.AGENT_VERSION }}.msi -UpgradeMsi msi/v99/pbirs-hub-agent-99.0.0.msi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: agent-msi
           path: msi/v1/*.msi
       - name: MSI logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: msi-logs
           path: "*.log"

@@ -59,7 +59,7 @@ jobs:
           $version = $proj.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           dotnet publish agent-windows/PbirsHub.Agent.csproj -c Release -o agent-windows/publish
           dotnet build agent-windows/installer/PbirsHub.Agent.Installer.wixproj -c Release -p:Version=$version -o msi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: agent-msi
           path: msi/*.msi
